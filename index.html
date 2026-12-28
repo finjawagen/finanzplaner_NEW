@@ -195,11 +195,11 @@ function readFile(text){
       if(!c||!/^\d{4}-\d\d-\d\d$/.test(o.date)){out.skipped++;continue}
       const plan=/savings plan/i.test(o.description),who=o.name||o.counterparty_name||o.description.replace(/^(Outgoing|Incoming) transfer (for|from) /,'').replace(/ \([A-Z]{2}\d+\)$/,'')||o.type;
       const mv=/TRANSFER|CUSTOMER_|PAYMENT$/.test(o.type)&&o.type!=='INTEREST_PAYMENT';
-      out.txs.push({id:'tr:'+o.transaction_id,a:'tr',d:o.date,c,g:Math.round(f(o.amount)*100),p:who,u:o.payment_reference||o.description,k:keyOf(who,o.payment_reference,/^TRANSFER/.test(o.type)&&c<0),mv,plan,own:/^(CUSTOMER_INPAYMENT|SELL|FINAL_MATURITY)$/.test(o.type)&&c>0});
+      out.txs.push({ts:o.datetime,id:'tr:'+o.transaction_id,a:'tr',d:o.date,c,g:Math.round(f(o.amount)*100),p:who,u:o.payment_reference||o.description,k:keyOf(who,o.payment_reference,/^TRANSFER/.test(o.type)&&c<0),mv,plan,own:/^(CUSTOMER_INPAYMENT|SELL|FINAL_MATURITY)$/.test(o.type)&&c>0});
     }
   }else if(dk>=0){
     const h=rows[dk].map(x=>x.trim()),am=h.find(x=>x.startsWith('Betrag')),h0=rows.find(r=>r[0]?.trim())||[];
-    const kind=/tagesgeld/i.test(h0[0])?'tagesgeld':/karte/i.test(h0[0])?'visa':'giro',id='dkb-'+kind+'-'+hash(h0[1]||'').slice(0,5);
+    const kind=/tagesgeld/i.test(h0[0])?'tagesgeld':/karte/i.test(h0[0])?'visa':'giro',id='dkb-'+kind+'-'+hash((h0[1]||'').replace(/\s/g,'')).slice(0,5);
     out.acc={id,name:'DKB '+{giro:'Girokonto',tagesgeld:'Tagesgeld',visa:'Kreditkarte'}[kind],color:COLORS[kind]};
     for(const r of rows.slice(0,dk)){const m=/(?:Kontostand|Saldo) vom (\d\d\.\d\d\.\d{4})/.exec(r[0]||'');if(m&&!isNaN(cents(r[1])))out.acc.anchor={c:cents(r[1]),d:dDate(m[1])}}
     const seen={};
@@ -215,10 +215,12 @@ function readFile(text){
 }
 
 /* ---------- Lernen und Zuordnen ---------- */
+/* t.dup: doppelt hochgeladen, zählt nirgends mit (1 = bitte ansehen, 2 = sicher oder bestätigt). t.nd: "keine Doppelung" */
+const live=()=>S.txs.filter(t=>!t.dup);
 let soSet=new Set();
 function standing(){ // gleicher Empfänger, gleicher Betrag, rund einen Monat auseinander
   soSet=new Set();const g={};
-  for(const t of S.txs){if(t.c>=0)continue;if(t.plan)soSet.add(t.id);if(t.tf)(g[t.a+t.k+t.c]??=[]).push(t)}
+  for(const t of live()){if(t.c>=0)continue;if(t.plan)soSet.add(t.id);if(t.tf)(g[t.a+t.k+t.c]??=[]).push(t)}
   for(const l of Object.values(g)){l.sort((a,b)=>a.d<b.d?-1:1);l.forEach((t,i)=>{for(const o of[l[i-1],l[i+1]])if(o){const x=Math.abs(num(t.d)-num(o.d));if(x>=25&&x<=36)soSet.add(t.id)}})}
   salary();
 }
@@ -226,24 +228,41 @@ const NO_SO=['fix/Freizeit/Fitnessstudio','fix/Freizeit/Handyvertrag'];
 const isSO=t=>t.c<0&&(S.so[t.k]??(soSet.has(t.id)&&!NO_SO.includes(t.cat)));
 const isSal=t=>t.c>0&&t.cat!=='transfer'&&(S.sal[t.k]??/\b(lohn(?!steuer)|gehalt|bezüge|entgelt|vergütung|salary)/i.test(t.p+' '+t.u));
 function salary(){ // Gehaltseingänge ab dem 20., bei mehreren zählt der größte
-  SAL={};for(const t of S.txs){const p=t.d.slice(0,7);if(isSal(t)&&+t.d.slice(8)>=20&&(!SAL[p]||t.c>SAL[p].c))SAL[p]=t}
+  SAL={};for(const t of live()){const p=t.d.slice(0,7);if(isSal(t)&&+t.d.slice(8)>=20&&(!SAL[p]||t.c>SAL[p].c))SAL[p]=t}
   const l=Object.keys(SAL).sort().slice(-6).map(p=>+SAL[p].d.slice(8)).sort((a,b)=>a-b);usual=l.length?l[l.length>>1]:0;
 }
 const isTG=a=>a.startsWith('dkb-tagesgeld');
 function classify(){
   standing();
-  const inn=S.txs.filter(t=>t.mv&&t.c>0&&t.src!=='user'&&!t.pair);
-  for(const t of S.txs){if(!t.mv||t.c>=0||t.src==='user'||t.pair)continue;
+  const inn=live().filter(t=>t.mv&&t.c>0&&t.src!=='user'&&!t.pair);
+  for(const t of live()){if(!t.mv||t.c>=0||t.src==='user'||t.pair)continue;
     const m=inn.find(o=>!o.pair&&o.a!==t.a&&(o.c===-t.c||o.g===-t.c)&&Math.abs(num(o.d)-num(t.d))<=4);
     if(m){m.pair=t.pair=1;m.cat='transfer';m.src='auto';if(!isTG(m.a)){t.cat='transfer';t.src='auto'}}}
   let n=0;
-  for(const t of S.txs){if(t.cat)continue;let c=null;
+  for(const t of live()){if(t.cat)continue;let c=null;
     if(t.own||isTG(t.a)&&t.mv&&t.c>0&&!/zins|abrechnung|abschluss/i.test(t.p+' '+t.u))c='transfer';else if(S.ask[t.k])c=null;else if(S.rules[t.k])c=S.rules[t.k].c;else if(t.c>0)c='income';
     if(c){t.cat=c;t.src='auto';n++}}
   salary();return n;
 }
 const title=t=>t.title||(!S.ask[t.k]&&S.rules[t.k]?.t)||(/einkauf bei ([^,]+)/i.exec(t.u||'')?.[1]?.trim())||String(t.p).split('/')[0];
-const pend=()=>S.txs.filter(t=>!t.cat).sort((a,b)=>b.d<a.d?-1:1);
+const pend=()=>live().filter(t=>!t.cat).sort((a,b)=>b.d<a.d?-1:1);
+/* Prüft jede Datei gegen alles Gespeicherte. Gleiche Kennung: überspringen. Andere Kennung, aber dieselbe Buchung:
+   ausblenden. Jede gespeicherte Buchung kann nur eine neue erklären, zwei echte gleiche Käufe zählen also weiter. */
+function addFile(o,have){
+  let neu=0,dup=0;const ids=new Set(o.txs.map(t=>t.id)),free={},key=t=>t.d+'|'+t.c,ds=o.txs.map(t=>t.d).sort(),lo=ds[0],hi=ds[ds.length-1];
+  for(const t of S.txs)if(t.a===o.acc.id&&!t.dup&&!ids.has(t.id))(free[key(t)]??=[]).push(t);
+  const time=t=>t.ts&&!/T00:00:00/.test(t.ts)?t.ts.slice(0,19):'',txt=t=>norm(t.p+' '+t.u),neue=[];
+  for(const t of o.txs){if(have.has(t.id)){dup++;continue}have.add(t.id);t.b=1;neue.push(t);S.txs.push(t)}
+  const pass=(same,sure)=>{for(const t of neue){if(t.dup)continue;const l=free[key(t)]||[],i=l.findIndex(x=>!(time(x)&&time(t)&&time(x)!==time(t))&&same(x,t));
+    if(i>=0){const[x]=l.splice(i,1);t.dup=sure(x,t)?2:1;t.of=x.id;x.ts??=t.ts;dup++}}};
+  pass((x,t)=>x.k===t.k,(x,t)=>time(t)?time(x)===time(t):txt(x)===txt(t));
+  // Anderer Text: nur verdächtig, wenn die alte Buchung in diesem Zeitraum hätte wieder auftauchen müssen
+  pass((x,t)=>t.d>lo&&t.d<hi,()=>false);
+  return{neu:neue.filter(t=>!t.dup).length,dup};
+}
+/* Schon früher Gespeichertes: gleiche Buchung mit verschiedenen Kennungen, hier entscheidet der Mensch */
+function suspects(){const g={};for(const t of live())if(!t.b&&!t.nd&&/^(tr:|d:.*:1$)/.test(t.id))(g[[t.a,t.d,t.c,t.k]]??=[]).push(t);return Object.values(g).filter(l=>l.length>1)}
+const toCheck=()=>S.txs.filter(t=>t.dup===1).length+suspects().length;
 function importText(texts){
   const ok=[],bad=[];for(const[name,x]of texts){try{ok.push(readFile(x))}catch(e){bad.push(name)}}
   if(!ok.length)throw Error(texts.some(([n])=>/\.pdf$/i.test(n))?'PDF-Auszüge kann ich nicht lesen. Bitte den CSV-Export von DKB oder Trade Republic hochladen.':'Dieses Format kenne ich nicht. Bitte den CSV-Export von DKB oder Trade Republic hochladen.');
@@ -252,7 +271,7 @@ function importText(texts){
   for(const o of ok){const old=S.accs[o.acc.id];
     const an=o.acc.anchor&&(!old?.anchor||o.acc.anchor.d>=old.anchor.d)?o.acc.anchor:old?.anchor;
     S.accs[o.acc.id]={...o.acc,...old,anchor:an};
-    for(const t of o.txs){if(have.has(t.id)){dup++;continue}have.add(t.id);S.txs.push(t);neu++}
+    const r=addFile(o,have);neu+=r.neu;dup+=r.dup;
     skip+=o.skipped}
   auto=classify();U.p=S.txs.length?pOf(S.txs.reduce((m,t)=>t.d>m?t.d:m,'')):U.p;U.skip=[];U.acc='all';
   return{bad,neu,dup,skip,auto,offen:pend().length};
@@ -260,10 +279,10 @@ function importText(texts){
 
 /* ---------- Rechnen ---------- */
 const accs=()=>Object.values(S.accs);
-const bal=a=>S.txs.reduce((s,t)=>t.a===a.id&&(!a.anchor||t.d>a.anchor.d)?s+t.c:s,a.anchor?a.anchor.c:0);
+const bal=a=>live().reduce((s,t)=>t.a===a.id&&(!a.anchor||t.d>a.anchor.d)?s+t.c:s,a.anchor?a.anchor.c:0);
 function sums(p,acc='all'){
   const r={inc:0,fix:0,var:0,open:0,cat:{},sub:{},tx:{},otx:[]},a=pStart(p),b=pEnd(p);
-  for(const t of S.txs){if(t.d<a||t.d>b||acc!=='all'&&t.a!==acc)continue;
+  for(const t of live()){if(t.d<a||t.d>b||acc!=='all'&&t.a!==acc)continue;
     if(t.cat==='transfer')continue;
     if(t.cat==='income'){r.inc+=t.c;continue}
     if(!t.cat){r.open-=t.c;r.otx.push(t);continue}
@@ -324,12 +343,13 @@ home(){
   <button class="total" data-a="go" data-v="accs"><span>Alle Konten zusammen</span><b class="n">${eur(tot)}</b><small>${est?'Schätzung, ein Kontostand fehlt noch. ':''}Tippen für die Aufteilung</small></button>
   <div class="two"><button class="btn" style="background:#fff" data-a="go" data-v="accs">Pro Konto</button><button class="btn" style="background:#fff" data-a="over" data-id="all">Gesamtübersicht</button></div>
   ${upload()}
+  ${toCheck()?`<button class="note" style="background:#fff" data-a="go" data-v="dups"><b>${toCheck()} mögliche ${toCheck()===1?'Doppelung':'Doppelungen'}</b><br><small>Tippen und kurz ansehen</small></button>`:''}
   ${n?`<button class="btn main" data-a="go" data-v="swipe">${n} neue ${n===1?'Buchung':'Buchungen'} zuordnen</button>`:''}
   ${S.txs.length&&!usual?'<p class="note">Noch kein Gehalt erkannt, der Monat startet deshalb am 29. Öffne deine Gehaltsbuchung und setze den Haken „Das ist mein Gehalt“.</p>':''}
   <section class="card"><div class="r"><h2 style="margin:0">${pName(p)}</h2><b class="n">${eur(f.now.out)}</b></div><small>seit ${dmy(pStart(p))}${SAL[shift(p,-1)]?', gestartet mit dem Gehalt':''}</small>${split(f.now)}
   <div class="note r" style="margin-top:12px"><span>Bleibt voraussichtlich übrig<br><small>${f.left?`noch ${f.left} ${f.left===1?'Tag':'Tage'} bis zum ${dmy(add(pEnd(p),1))}`:'letzter Tag des Finanzmonats'}</small></span><b class="n" style="font-size:22px">${eur(f.rest)}</b></div><button class="btn" style="width:100%;margin-top:10px" data-a="mopen" data-p="${p}">Kosten nach Kategorien</button></section>
   ${months().length>1?`<section class="card"><div class="r"><h2 style="margin:0">Vergangene Monate</h2><button class="link" data-a="go" data-v="hist">Alle</button></div>${mrows(months().slice(1,4))}</section>`:''}
-  <section class="card"><div class="r"><h2>Letzte Buchungen</h2><button class="link" data-a="go" data-v="list">Alle</button></div>${list([...S.txs].sort(byDate).slice(0,6),'Noch keine Buchungen. Importiere deinen ersten Kontoauszug.')}</section>${legend()}
+  <section class="card"><div class="r"><h2>Letzte Buchungen</h2><button class="link" data-a="go" data-v="list">Alle</button></div>${list([...live()].sort(byDate).slice(0,6),'Noch keine Buchungen. Importiere deinen ersten Kontoauszug.')}</section>${legend()}
   ${S.demo?'<p class="s">Das sind erfundene Beispieldaten. Beim ersten Import verschwinden sie automatisch.</p>':''}`},
 accs(){
   const l=accs(),tot=l.reduce((s,a)=>s+bal(a),0),m=l.reduce((s,a)=>s+Math.max(0,bal(a)),0);
@@ -376,14 +396,21 @@ plan(){
   const p=pOf(today()),f=forecast(p);
   const sec=(g,n)=>`<section class="card"><h2>${n}</h2>${Object.keys(CATS[g]).map((c,i)=>{const k=g+'/'+c,s=f.now.cat[k]||0,b=S.budgets[k],pl=f.plan[k];return`<div class="kv"><div class="r"><label for="b-${g}-${i}" style="flex:1">${esc(c)}</label><button class="ic" data-a="man" data-g="${g}" data-c="${esc(c)}" aria-label="Unterkategorien von ${esc(c)}">+</button><input type="text" inputmode="decimal" class="bud n" id="b-${g}-${i}" data-b="${esc(k)}" value="${b!=null?(b/100).toLocaleString('de-DE',{useGrouping:false}):''}" placeholder="Budget"></div><div class="bar"><i class="${g[0]}" style="width:${pct(s,pl)}%"></i></div><small class="n">${eur(s)} ${pl?`von ${eur(pl)}${b==null?' (Schnitt)':''}`:'ausgegeben'}${pl&&s>pl?`, <b style="color:var(--fix)">${eur(s-pl)} darüber</b>`:''}</small></div>`}).join('')}<button class="btn" style="width:100%;margin-top:8px" data-a="newcat" data-g="${g}">+ Neue Kategorie</button></section>`;
   return`<h1 class="top">Planung ${pName(p)}</h1><section class="card"><span>Bleibt voraussichtlich übrig</span><b class="n" style="display:block;font-size:40px;line-height:1.15">${eur(f.rest)}</b><div class="r" style="padding-top:10px"><span>Erwartete Einnahmen</span><b class="n">${eur(f.inc)}</b></div><div class="r"><span>Erwartete Ausgaben</span><b class="n">${eur(f.out)}</b></div><p class="s" style="margin-top:10px">Gerechnet wird mit deinen Budgets. Ohne Budget zählt der Schnitt der letzten ${f.prev||''} Finanzmonate. Mit + neben einer Kategorie verwaltest du ihre Unterkategorien.</p></section>${sec('fix','Fixe Kosten')}${sec('var','Variable Kosten')}`},
+dups(){const d=S.txs.filter(t=>t.dup).sort((a,b)=>a.dup-b.dup||byDate(a,b)),neu=d.filter(t=>t.dup===1),sus=suspects(),m=U.more||80;
+  const one=t=>`<div class="r" style="border-top:1px solid var(--line);padding:10px 0"><span>${sq(t.a)} <b>${esc(title(t))}</b><br><small>${dmy(t.d)}, ${esc(t.u)}</small></span><span style="text-align:right"><b class="n">${eur(t.c)}</b><br><button class="link" data-a="nodup" data-id="${esc(t.id)}">Doch zählen</button></span></div>`;
+  return`<div class="r top"><button class="ic" data-a="go" data-v="data" aria-label="Zurück" style="background:#fff">‹</button><h1 style="flex:1">Doppelte Buchungen</h1></div>
+  ${sus.length?`<section class="card"><h2>Bitte entscheiden</h2><p class="s">Diese Buchungen stehen mehrfach in der App und zählen noch alle mit.</p>${sus.slice(0,40).map(l=>`<div style="border-top:1px solid var(--line);padding:12px 0"><div class="r"><span>${sq(l[0].a)} <b>${esc(title(l[0]))}</b><br><small>${dmy(l[0].d)}, ${l.length}-mal vorhanden</small></span><b class="n">${eur(l[0].c)}</b></div><div class="two" style="margin-top:8px"><button class="btn main" data-a="isdup" data-id="${esc(l[0].id)}">Nur einmal zählen</button><button class="btn" data-a="keep" data-id="${esc(l[0].id)}">Alle zählen</button></div></div>`).join('')}</section>`:''}
+  ${neu.length?`<section class="card"><h2>Neu ausgeblendet</h2><p class="s">Diese Buchungen sahen beim Hochladen wie Doppelte aus. Sie zählen nicht mit.</p>${neu.slice(0,m).map(one).join('')}<button class="btn main" style="width:100%;margin-top:8px" data-a="dupok">Passt, ausgeblendet lassen</button></section>`:''}
+  ${d.length>neu.length?`<section class="card"><h2>Ausgeblendet</h2>${d.slice(neu.length,neu.length+m).map(one).join('')}</section>`:''}
+  ${!d.length&&!sus.length?'<section class="card">Keine doppelten Buchungen. Jeder Upload wird automatisch geprüft.</section>':''}`},
 data(){return`<div class="r top"><button class="ic" data-a="go" data-v="home" aria-label="Zurück" style="background:#fff">‹</button><h1 style="flex:1">Import und Daten</h1></div>
-  <section class="card" style="display:grid;gap:12px"><h2 style="margin:0">Kontoauszug importieren</h2><p><b>DKB:</b> Im Online-Banking beim Konto die Umsätze als CSV exportieren.</p><p><b>Trade Republic:</b> In der App unter Profil, Kontoauszüge, Transaktionsexport.</p>${upload()}<small>Doppelte Buchungen werden erkannt, Zeiträume dürfen sich also überschneiden.</small></section>
+  <section class="card" style="display:grid;gap:12px"><h2 style="margin:0">Kontoauszug importieren</h2><p><b>DKB:</b> Im Online-Banking beim Konto die Umsätze als CSV exportieren.</p><p><b>Trade Republic:</b> In der App unter Profil, Kontoauszüge, Transaktionsexport.</p>${upload()}<small>Doppelte Buchungen werden erkannt und zählen nicht mit. Zeiträume dürfen sich also überschneiden.</small><button class="btn" data-a="go" data-v="dups">Doppelte Buchungen ansehen</button></section>
   <section class="card" style="display:grid;gap:12px"><h2 style="margin:0">Sicherung</h2><p>Deine Daten liegen nur in diesem Browser. Speichere nach jedem Import eine Sicherung.</p><div class="two"><button class="btn" data-a="backup">Sicherung speichern</button><button class="btn" data-a="restore">Wiederherstellen</button></div><small>Die Sicherung ist nicht verschlüsselt. Bewahre sie an einem sicheren Ort auf.</small></section>
   <section class="card"><h2>Gelernte Händler</h2>${Object.entries(S.rules).sort().map(([k,r])=>`<div class="r" style="border-top:1px solid var(--line);min-height:52px"><span>${esc(r.t||k.replace('|',' · '))}<br><small>${esc(catName(r.c))}</small></span><button class="link" data-a="forget" data-id="${esc(k)}">Vergessen</button></div>`).join('')||'<p class="s">Noch nichts gelernt.</p>'}</section>
   <section class="card"><h2>Immer nachfragen</h2><p class="s">Diese Händler landen jedes Mal beim Wischen. Weitere markierst du direkt bei einer Buchung.</p>${Object.keys(S.ask).filter(k=>S.ask[k]).map(k=>`<div class="r"><span>${esc(k.replace('|',' · '))}</span><button class="link" data-a="noask" data-id="${esc(k)}">Entfernen</button></div>`).join('')}</section>
   <button class="link" data-a="wipe">Alle Daten löschen</button>`}
 };
-function results(){const q=(U.q||'').toLowerCase().trim();const l=S.txs.filter(t=>!q||[title(t),t.p,t.u,t.note,catName(t.cat),S.accs[t.a]?.name].join(' ').toLowerCase().includes(q)).sort(byDate),m=U.more||80;return list(l.slice(0,m),'Nichts gefunden.')+(l.length>m?'<button class="btn" style="width:100%" data-a="more">Mehr anzeigen</button>':'')}
+function results(){const q=(U.q||'').toLowerCase().trim();const l=live().filter(t=>!q||[title(t),t.p,t.u,t.note,catName(t.cat),S.accs[t.a]?.name].join(' ').toLowerCase().includes(q)).sort(byDate),m=U.more||80;return list(l.slice(0,m),'Nichts gefunden.')+(l.length>m?'<button class="btn" style="width:100%" data-a="more">Mehr anzeigen</button>':'')}
 const NAV=[['home','Start','M4 11 12 4l8 7v9H4z'],['swipe','Zuordnen','M7 8 3 12l4 4M17 8l4 4-4 4M3 12h18'],['list','Buchungen','M4 6h16M4 12h16M4 18h10'],['dash','Dashboard','M12 3a9 9 0 1 0 9 9h-9zM16 3.500A9 9 0 0 1 20.500 8H16z'],['plan','Planung','M5 20V10M12 20V4M19 20v-7']];
 function render(top){
   syncCats();
@@ -469,6 +496,10 @@ const A={
     for(const r in S.rules)if(hit(S.rules[r].c))delete S.rules[r];
     for(const t of S.txs)if(hit(t.cat)){delete t.cat;delete t.src;n++}
     save();U.sheet=null;dlg.close();render();toast(`${k.split('/').pop()} entfernt${n?`, ${n} ${n===1?'Buchung':'Buchungen'} wieder offen`:''}`,true)},
+  nodup(b){undo=JSON.stringify(S);const t=S.txs.find(x=>x.id===b.id);delete t.dup;t.nd=1;classify();save();render();toast('Zählt wieder mit',true)},
+  dupok(){undo=JSON.stringify(S);for(const t of S.txs)if(t.dup===1)t.dup=2;save();render();toast('Erledigt',true)},
+  isdup(b){undo=JSON.stringify(S);const l=suspects().find(l=>l.some(t=>t.id===b.id));if(!l)return;const k=l.find(t=>t.src==='user'||t.note||t.title)||l[0];for(const t of l)if(t!==k){t.dup=2;t.of=k.id}standing();save();render();toast('Zählt jetzt nur einmal',true)},
+  keep(b){undo=JSON.stringify(S);for(const t of suspects().find(l=>l.some(t=>t.id===b.id))||[])t.nd=1;save();render();toast('Alle zählen',true)},
   unskip(){U.skip=[];render()},more(){U.more=(U.more||80)+80;$('#res').innerHTML=results()},
   undo(){if(undo){S=JSON.parse(undo);undo=null;standing();save();render();toast('Rückgängig gemacht')}},
   balance(b){U.sheet={k:'bal',id:b.id};sheet()},
@@ -486,7 +517,7 @@ $('#app').addEventListener('pointerover',e=>{if(e.pointerType==='mouse'&&$('#mid
 document.addEventListener('input',e=>{if(e.target.id==='q'){U.q=e.target.value;U.more=80;$('#res').innerHTML=results()}});
 async function loadFiles(fs){if(!fs.length)return;const before=JSON.stringify(S);
   try{const x=await Promise.all(fs.map(async f=>[f.name,decode(await f.arrayBuffer())])),r=importText(x);save();undo=before;U.v=r.offen?'swipe':'home';render(true);
-    toast(`${r.neu} neu, ${r.auto} automatisch erkannt${r.dup?`, ${r.dup} doppelt`:''}${r.skip?`, ${r.skip} ausgelassen`:''}${r.bad.length?`. Nicht lesbar: ${r.bad.join(', ')}`:''}`,true)}
+    toast(`${r.neu} neu, ${r.auto} automatisch erkannt${r.dup?`, ${r.dup} doppelt und nicht mitgezählt`:''}${r.skip?`, ${r.skip} ausgelassen`:''}${r.bad.length?`. Nicht lesbar: ${r.bad.join(', ')}`:''}`,true)}
   catch(err){S=JSON.parse(before);standing();render();toast(err.message)}}
 for(const n of['dragover','dragleave','drop'])document.addEventListener(n,e=>{if(![...e.dataTransfer?.types||[]].includes('Files'))return;e.preventDefault();$('.up')?.classList.toggle('on',n==='dragover');if(n==='drop')loadFiles([...e.dataTransfer.files])});
 document.addEventListener('change',async e=>{const t=e.target;

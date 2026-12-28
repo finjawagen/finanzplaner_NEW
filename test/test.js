@@ -114,4 +114,29 @@ await p.click('.total');await shot('accs2');await wide('accs2');
  await p.click('[data-a=acc][data-id=all]');await p.locator('.sl[data-s="fix/Miete"]').click({position:{x:12,y:30}});assert((await p.textContent('#mid')).includes('Miete'));assert((await p.textContent('#mid')).includes('690,00'));await shot('slice');
  await p.click('[data-a=dgrp][data-g=var]');assert.equal(await p.locator('.sl[data-s^="fix/"]').count(),0);
  await p.click('nav [data-v=home]');await p.click('nav [data-v=dash]');await p.click('[data-a=dgrp][data-g=all]');assert.equal(await summe(),await liste());
+ // ---- Doppelte Uploads
+ await p.evaluate(()=>localStorage.clear());await p.reload();
+ const T=(z,id,n,e,w='CARD_TRANSACTION')=>`${z}Z,${z.slice(0,10)},DEFAULT,CASH,${w},,${n},,,,${e},,,EUR,,,,,${id},,,,`,TR=(...l)=>[TH,...l].join('\n');
+ const kosten=async()=>{s=await st();return s.txs.filter(t=>!t.dup).reduce((a,t)=>a+t.c,0)};
+ const A1=['2026-12-01T08:00:01.1','A','Bäcker','-3.00'],B1=['2026-12-02T09:00:00.5','B','Kino','-12.00'],C1=['2026-12-02T18:00:00.5','C','Kino','-12.00'],D1=['2026-12-04T10:00:00.0','D','Zoo','-20.00'];
+ await up(TR(T(...A1),T(...B1),T(...C1),T(...D1)));assert.equal(await kosten(),-4700,'zwei echte Kinobesuche zählen beide');
+ await up(TR(T(...A1),T(...B1),T(...C1),T(...D1)));assert.equal(await kosten(),-4700,'gleiche Datei');assert.equal(s.txs.length,4);
+ const neuId=x=>[x[0],'neu'+x[1],x[2],x[3]];
+ await up(TR(...[A1,B1,C1,D1].map(x=>T(...neuId(x))),T('2026-12-02T20:00:00.0','E','Kino','-12.00')));assert.equal(await kosten(),-5900,'neue Kennungen zählen nicht, dritter Besuch schon');
+ assert.equal(s.txs.filter(t=>t.dup===2).length,4);assert.equal(s.txs.filter(t=>t.dup===1).length,0);
+ // dieselbe Datei doppelt in einem Upload
+ const F=TR(T('2026-12-05T10:00:00.0','F','Markt','-7.00'));await up(F,F);assert.equal(await kosten(),-6600);
+ // DKB: Text ändert sich im nächsten Export, IBAN mit Leerzeichen
+ const dk=(iban,...l)=>[...kopf('Girokonto',iban,'100,00'),...l].join('\n'),z=(d,n,u,b)=>r(d,n,u,b);
+ await up(dk('DE1122',z('01.12.26','Alt','VISA Debit','-1,00'),z('05.12.26','Laden Eins','VISA Debit','-30,00'),z('05.12.26','Laden Zwei','VISA Debit','-30,00'),z('09.12.26','Neu','VISA Debit','-2,00')));
+ assert.equal(await kosten(),-12900,'gleicher Betrag, zwei Läden');
+ await up(dk('DE11 22',z('01.12.26','Alt','VISA Debit','-1,00'),z('05.12.26','Laden Eins GmbH Berlin','VISA Debit','-30,00'),z('05.12.26','Laden Zwei','VISA Debit','-30,00'),z('09.12.26','Neu','VISA Debit','-2,00'),z('10.12.26','Neu','VISA Debit','-2,00')));
+ assert.equal(await kosten(),-13100);assert.equal(Object.keys(s.accs).length,2);assert.equal(s.txs.filter(t=>t.dup===1).length,1);
+ await p.click('nav [data-v=home]');await p.click('[data-v=dups]');assert((await p.textContent('#app')).includes('Laden Eins GmbH'));await wide('dups');await shot('dups');
+ await p.click('[data-a=nodup] >> nth=0');assert.equal(await kosten(),-16100,'Doch zählen');await p.click('[data-a=undo]');assert.equal(await kosten(),-13100);
+ await p.click('[data-a=dupok]');await p.click('nav [data-v=home]');assert.equal(await p.locator('#app [data-v=dups]').count(),0);
+ await p.click('nav [data-v=list]');assert(!(await p.textContent('#res')).includes('Laden Eins GmbH'));
+ // Doppelte aus einer früheren App-Version
+ await p.evaluate(()=>{const k='finanzplaner.v1',o=JSON.parse(localStorage[k]);for(const t of o.txs){delete t.b;delete t.dup;delete t.ts}localStorage[k]=JSON.stringify(o)});await p.reload();await p.click('[data-v=dups]');
+ const vor=await kosten();await p.locator('div:has(> .r:has-text("Zoo")) > .two [data-a=isdup]').click();assert.equal(await kosten(),vor+2000);await p.locator('div:has(> .r:has-text("Kino")) > .two [data-a=keep]').click();assert.equal(await kosten(),vor+2000);assert(!(await p.textContent('#app')).includes('Kino'));
  assert.deepEqual(errs,[]);console.log('Alle Tests bestanden');await b.close()})().catch(e=>{console.error(e);process.exit(1)});
