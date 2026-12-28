@@ -282,8 +282,10 @@ function importText(texts){
 const accs=()=>Object.values(S.accs);
 const bal=a=>live().reduce((s,t)=>t.a===a.id&&(!a.anchor||t.d>a.anchor.d)?s+t.c:s,a.anchor?a.anchor.c:0);
 function sums(p,acc='all'){
-  const r={inc:0,fix:0,var:0,open:0,cat:{},sub:{},tx:{},otx:[],itx:[]},a=pStart(p),b=pEnd(p);
+  const L=latest(shift(p,-1)),L2=add(L,5),r={inc:0,fix:0,var:0,open:0,cat:{},sub:{},tx:{},otx:[],itx:[],so:[],soX:[],soOut:0},a=pStart(p),b=pEnd(p);
   for(const t of live()){if(t.d<a||t.d>b||acc!=='all'&&t.a!==acc)continue;
+    // Daueraufträge zum 29.; am Wochenende oder Feiertag bucht die Bank ein paar Tage später
+    if(isSO(t)){if(t.d>=L&&t.d<=L2){r.so.push(t);if(t.cat!=='transfer')r.soOut-=t.c}else r.soX.push(t)}
     if(t.cat==='transfer')continue;
     if(t.cat==='income'){r.inc+=t.c;r.itx.push(t);continue}
     if(!t.cat){r.open-=t.c;r.otx.push(t);continue}
@@ -326,6 +328,15 @@ function incCard(s){ // Einnahmen, nach Absender gruppiert
   const by={};for(const t of[...s.itx].sort(byDate))(by[t.k]??=[]).push(t);
   const l=Object.entries(by).map(([k,x])=>({k:'inc|'+k,x,v:x.reduce((n,t)=>n+t.c,0)})).sort((a,b)=>b.v-a.v),mx=Math.max(1,...l.map(x=>x.v));
   return`<section class="card" id="inc"><div class="r"><h2>Einnahmen</h2><b class="n">${eur(s.inc)}</b></div>${l.map(({k,x,v})=>box(k,x.some(isSal)?`Gehalt (${title(x[0])})`:title(x[0]),v,`<i class="g" style="width:${pct(v,mx)}%"></i>`,'','',x.map(row).join(''))).join('')||'<p class="s">In diesem Monat keine Einnahmen.</p>'}</section>`}
+const soSum=l=>l.reduce((n,t)=>n-t.c,0),soRow=s=>s.so.length?`<div class="r s"><span>davon Daueraufträge am 29. <i class="so"></i></span><span class="n">${eur(s.soOut)}</span></div>`:'';
+function soCard(s){
+  const big=(a,b)=>a.c-b.c,tot=soSum(s.so),um=tot-s.soOut;
+  if(!s.so.length&&!s.soX.length)return'';
+  return`<section class="card" id="so"><div class="r"><h2 style="margin:0">Daueraufträge am 29. <i class="so"></i></h2><b class="n">${eur(tot)}</b></div>
+  ${um?`<div class="r s" style="margin-top:6px"><span>Ausgaben</span><span class="n">${eur(s.soOut)}</span></div><div class="r s"><span>Umbuchungen auf eigene Konten</span><span class="n">${eur(um)}</span></div>`:''}
+  <div style="margin-top:6px">${s.so.length?[...s.so].sort(big).map(row).join('')+`<div class="r" style="border-top:2px solid var(--ink);padding-top:10px"><b>Gesamt</b><b class="n">${eur(tot)}</b></div>`:'<p class="s">Am 29. wurde nichts gebucht.</p>'}</div>
+  ${s.soX.length?`<div style="margin-top:12px">${box('so|x','An anderen Tagen',soSum(s.soX),'','','',[...s.soX].sort(big).map(row).join(''))}</div>`:''}
+  <p class="s" style="margin-top:8px">Die Ausgaben hiervon stecken auch in den Kategorien darunter, sie zählen aber nur einmal.</p></section>`}
 const openBox=(s,pc)=>box('open','Noch nicht zugeordnet',s.open,'','<i class="dot" style="background:#D8C9CE"></i>',pc,[...s.otx].sort(byDate).map(row).join(''));
 /* Kuchendiagramm: feste Farbe pro Kategorie, geprüfte Reihenfolge für Farbfehlsichtigkeit */
 const PIE=['#257de0','#f47230','#00b894','#f2a600','#ee7fac','#008a17','#6a4ce2','#ec4647'];
@@ -351,7 +362,7 @@ home(){
   ${toCheck()?`<button class="note" style="background:#fff" data-a="go" data-v="dups"><b>${toCheck()} mögliche ${toCheck()===1?'Doppelung':'Doppelungen'}</b><br><small>Tippen und kurz ansehen</small></button>`:''}
   ${n?`<button class="btn main" data-a="go" data-v="swipe">${n} neue ${n===1?'Buchung':'Buchungen'} zuordnen</button>`:''}
   ${S.txs.length&&!usual?'<p class="note">Noch kein Gehalt erkannt, der Monat startet deshalb am 29. Öffne deine Gehaltsbuchung und setze den Haken „Das ist mein Gehalt“.</p>':''}
-  <section class="card"><h2 style="margin:0">${pName(p)}</h2><small>seit ${dmy(pStart(p))}${SAL[shift(p,-1)]?', gestartet mit dem Gehalt':''}</small><div class="r" style="margin-top:8px"><span>Einnahmen</span><b class="n">${eur(f.now.inc)}</b></div><div class="r"><span>Ausgaben</span><b class="n">${eur(f.now.out)}</b></div>${split(f.now)}
+  <section class="card"><h2 style="margin:0">${pName(p)}</h2><small>seit ${dmy(pStart(p))}${SAL[shift(p,-1)]?', gestartet mit dem Gehalt':''}</small><div class="r" style="margin-top:8px"><span>Einnahmen</span><b class="n">${eur(f.now.inc)}</b></div><div class="r"><span>Ausgaben</span><b class="n">${eur(f.now.out)}</b></div>${soRow(f.now)}${split(f.now)}
   <div class="note r" style="margin-top:12px"><span>Bleibt voraussichtlich übrig<br><small>${f.left?`noch ${f.left} ${f.left===1?'Tag':'Tage'} bis zum ${dmy(add(pEnd(p),1))}`:'letzter Tag des Finanzmonats'}</small></span><b class="n" style="font-size:22px">${eur(f.rest)}</b></div><button class="btn" style="width:100%;margin-top:10px" data-a="mopen" data-p="${p}">Einnahmen und Kosten ansehen</button></section>
   ${months().length>1?`<section class="card"><div class="r"><h2 style="margin:0">Vergangene Monate</h2><button class="link" data-a="go" data-v="hist">Alle</button></div>${mrows(months().slice(1,4))}</section>`:''}
   <section class="card"><div class="r"><h2>Letzte Buchungen</h2><button class="link" data-a="go" data-v="list">Alle</button></div>${list([...live()].sort(byDate).slice(0,6),'Noch keine Buchungen. Importiere deinen ersten Kontoauszug.')}</section>${legend()}
@@ -369,13 +380,13 @@ accs(){
 hist(){const l=months();return`<div class="r top"><button class="ic" data-a="go" data-v="home" aria-label="Zurück" style="background:#fff">‹</button><h1 style="flex:1">Alle Monate</h1></div>
   <section class="card"><p class="s">Oben Einnahmen, darunter Ausgaben. Antippen zeigt Einnahmen und Kosten des Monats im Einzelnen.</p>${mrows(l)}</section>`},
 over(){
-  const s=sums(U.p,U.acc),mx=Math.max(1,...Object.values(s.cat)),keys=[...['fix','var'].flatMap(g=>catKeys(s,g)),...new Set(s.itx.map(t=>'inc|'+t.k))],all=keys.length&&keys.every(k=>U.op[k]);
+  const s=sums(U.p,U.acc),mx=Math.max(1,...Object.values(s.cat)),keys=[...['fix','var'].flatMap(g=>catKeys(s,g)),...new Set(s.itx.map(t=>'inc|'+t.k)),...(s.soX.length?['so|x']:[])],all=keys.length&&keys.every(k=>U.op[k]);
   const sec=(g,n)=>`<section class="card"><div class="r"><h2>${n}</h2><b class="n">${eur(s[g])}</b></div>${catKeys(s,g).map(k=>catBox(s,k,`<i class="${g[0]}" style="width:${pct(s.cat[k],mx)}%"></i>`)).join('')||'<p class="s">In diesem Monat keine Ausgaben.</p>'}</section>`;
   return`<div class="r top"><button class="ic" data-a="go" data-v="${U.back||'home'}" aria-label="Zurück" style="background:#fff">‹</button><h1 style="flex:1">${U.acc==='all'?'Gesamtübersicht':esc(S.accs[U.acc]?.name)}</h1></div>
   <section class="card" style="display:grid;gap:14px">${accSeg()}${month()}
-  <div class="two"><button data-a="toinc"><small style="text-decoration:underline">Einnahmen ansehen</small><br><b class="n" style="font-size:22px">${eur(s.inc)}</b></button><div><small>Ausgaben</small><br><b class="n" style="font-size:22px">${eur(s.out)}</b></div></div><div>${split(s)}</div></section>
+  <div class="two"><button data-a="toinc"><small style="text-decoration:underline">Einnahmen ansehen</small><br><b class="n" style="font-size:22px">${eur(s.inc)}</b></button><div><small>Ausgaben</small><br><b class="n" style="font-size:22px">${eur(s.out)}</b></div></div>${soRow(s)}<div>${split(s)}</div></section>
   ${keys.length?`<div class="two"><button class="btn" style="background:#fff" data-a="openall" data-n="${all?'':1}">${all?'Alle zuklappen':'Alle aufklappen'}</button><button class="btn" style="background:#fff" data-a="todash">Als Diagramm</button></div>`:''}
-  ${incCard(s)}${sec('fix','Fixe Kosten')}${sec('var','Variable Kosten')}${s.open?`<section class="card">${openBox(s)}</section>`:''}${legend()}`},
+  ${incCard(s)}${soCard(s)}${sec('fix','Fixe Kosten')}${sec('var','Variable Kosten')}${s.open?`<section class="card">${openBox(s)}</section>`:''}${legend()}`},
 dash(){
   const s=sums(U.p,U.acc),g=U.dg||'all',keys=(g==='all'?['fix','var']:[g]).flatMap(x=>catKeys(s,x)).sort((a,b)=>s.cat[b]-s.cat[a]);
   const pos=keys.filter(k=>s.cat[k]>0),top=pos.slice(0,8),slot={},open=g==='all'?Math.max(0,s.open):0;
@@ -483,7 +494,7 @@ addEventListener('keydown',e=>{if(U.v!=='swipe'||dlg.open||/INPUT/.test(e.target
 const A={
   go(b){U.v=b.v;if(b.v==='list')U.more=80;if(b.v==='dash'){U.acc='all';U.sel=null;U.p=pOf(today());if(!sums(U.p).out&&U.p>firstP())U.p=shift(U.p,-1)}render(true)},over(b){const same=U.v==='over';if(!same)U.p=pOf(today());U.v='over';U.back=b.id==='all'?'home':'accs';U.acc=b.id;U.op={};render(!same)},
   acc(b){U.acc=b.id;U.sel=null;render()},dgrp(b){U.dg=b.g;U.sel=null;render()},todash(){U.v='dash';U.dg='all';U.sel=null;render(true)},
-  slice(b){U.sel=U.sel===b.s?null:b.s;render()},openall(b){const s=sums(U.p,U.acc);U.op={};if(b.n){for(const k in s.tx)U.op[k]=1;for(const t of s.itx)U.op['inc|'+t.k]=1}render()},
+  slice(b){U.sel=U.sel===b.s?null:b.s;render()},openall(b){const s=sums(U.p,U.acc);U.op={};if(b.n){for(const k in s.tx)U.op[k]=1;for(const t of s.itx)U.op['inc|'+t.k]=1;U.op['so|x']=1}render()},
   mopen(b){U.back=U.v;U.v='over';U.acc='all';U.op={};U.p=b.p;render(true)},
   mon(b){U.p=shift(U.p,+b.n);render()},edit(b){openTx(b.id)},dir(b){fly(b.d)},close(){dlg.close()},cat(b){commit(b.c)},savetx(){commit()},grp(b){Object.assign(U.sheet,{g:b.g,add:false,par:'',err:''});sheet()},
   own(){const t=S.txs.find(x=>x.id===$('.sw.t').dataset.id);U.sheet={k:'tx',id:t.id,title:title(t),note:t.note||'',ask:!!S.ask[t.k],so:isSO(t),sal:isSal(t)};commit('transfer')},

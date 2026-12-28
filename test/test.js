@@ -146,4 +146,17 @@ await p.click('.total');await shot('accs2');await wide('accs2');
  assert((await inc.locator('.r .n').first().textContent()).includes('2.001,50'));await inc.locator('summary').first().click();assert((await inc.textContent()).includes('25.11.26'));assert(!(await inc.textContent()).includes('Urlaub'),'Umbuchung ist keine Einnahme');
  await wide('einnahmen');await shot('inc');await p.click('[data-a=acc][data-id*=tagesgeld]');assert((await inc.locator('.r .n').first().textContent()).includes('1,50'));assert.equal(await inc.locator('details').count(),1);
  await p.click('text=Alle aufklappen');assert.equal(await p.locator('details:not([open])').count(),0);
+ // ---- Daueraufträge am 29.
+ await p.evaluate(()=>localStorage.clear());await p.reload();
+ const dz=(d,n,u,b)=>r(d,n,u,b),dl2=[dz('26.10.26','Firma AG','Gehalt','2.000,00'),dz('26.11.26','Firma AG','Gehalt','2.000,00'),
+  dz('29.10.26','Vermieter','Miete','-700,00'),dz('30.11.26','Vermieter','Miete','-700,00'), // 29.11. ist ein Sonntag
+  dz('29.10.26','Ich','Urlaub','-100,00'),dz('30.11.26','Ich','Urlaub','-100,00'),
+  dz('29.10.26','Ich TR','Übertrag','-300,00'),dz('30.11.26','Ich TR','Übertrag','-300,00'),
+  dz('15.11.26','Verein','Beitrag','-9,00'),dz('15.12.26','Verein','Beitrag','-9,00'),dz('30.11.26','Kiosk/Ort','VISA Debit','-5,00')];
+ const trIn=TR('x,2026-10-30,DEFAULT,CASH,TRANSFER_IN,,,,,,300.00,,,EUR,,,,"Incoming transfer from Ich",u1,,,,','x,2026-12-01,DEFAULT,CASH,TRANSFER_IN,,,,,,300.00,,,EUR,,,,"Incoming transfer from Ich",u2,,,,');
+ await up([...kopf('Girokonto','DE77','100,00'),...dl2].join('\n'),trIn);await p.click('nav [data-v=home]');await p.click('[data-v=hist]');await p.click('.mo:has-text("Dezember 2026")');
+ const so2=p.locator('#so');assert.equal(await so2.locator('> div .tx').count()-await so2.locator('details .tx').count(),3);
+ let sx=await so2.textContent();assert(sx.includes('1.100,00')&&sx.includes('800,00')&&sx.includes('300,00')&&!sx.includes('Kiosk'));assert.equal(await so2.locator('details .tx').count(),1);
+ assert((await p.textContent('#app')).includes('davon Daueraufträge am 29.'));assert((await p.locator('.two:has-text("Ausgaben") b').nth(1).textContent()).includes('814,00'),'zählt nur einmal: 700+100+9+5');
+ await wide('so');await so2.scrollIntoViewIfNeeded();await p.locator('#toast').evaluate(e=>e.style.display='none');await so2.screenshot({path:`${out}/so.png`});
  assert.deepEqual(errs,[]);console.log('Alle Tests bestanden');await b.close()})().catch(e=>{console.error(e);process.exit(1)});
