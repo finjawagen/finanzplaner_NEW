@@ -1,0 +1,10 @@
+# Mein Finanzplaner
+
+Haushaltsbuch als Web-App für den Startbildschirm. Liest CSV-Exporte von DKB und Trade Republic.
+Alle Finanzdaten bleiben im Browser des Geräts, hier liegt nur der App-Code.
+
+- `index.html`: die ganze App
+- `sw.js`: Offline-Start und Updates
+- `test/`: Tests mit erfundenen Daten (`node test/test.js`, `node test/pwa.js`, brauchen Playwright)
+
+Schrift: Figtree, SIL Open Font License (`figtree-LICENSE.txt`).

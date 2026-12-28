@@ -1,0 +1,5 @@
+# Niemals Kontodaten hochladen
+*.csv
+*.pdf
+*.json
+node_modules/
