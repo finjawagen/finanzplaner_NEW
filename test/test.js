@@ -139,4 +139,11 @@ await p.click('.total');await shot('accs2');await wide('accs2');
  // Doppelte aus einer früheren App-Version
  await p.evaluate(()=>{const k='finanzplaner.v1',o=JSON.parse(localStorage[k]);for(const t of o.txs){delete t.b;delete t.dup;delete t.ts}localStorage[k]=JSON.stringify(o)});await p.reload();await p.click('[data-v=dups]');
  const vor=await kosten();await p.locator('div:has(> .r:has-text("Zoo")) > .two [data-a=isdup]').click();assert.equal(await kosten(),vor+2000);await p.locator('div:has(> .r:has-text("Kino")) > .two [data-a=keep]').click();assert.equal(await kosten(),vor+2000);assert(!(await p.textContent('#app')).includes('Kino'));
+ // ---- Einnahmen in der Übersicht
+ await p.evaluate(()=>localStorage.clear());await p.reload();await up(giro([]),tg);await p.click('nav [data-v=home]');await p.click('[data-a=mopen] >> nth=0');
+ await p.click('[data-a=mon][data-n="-1"]').catch(()=>{});while(!(await p.textContent('#app')).includes('Dezember 2026'))await p.click('[data-a=mon][data-n="1"]');
+ await p.click('[data-a=toinc]');const inc=p.locator('#inc');assert.deepEqual((await inc.locator('details summary .r > span:first-child').allTextContents()),['Gehalt (Firma AG)','DKB AG']);
+ assert((await inc.locator('.r .n').first().textContent()).includes('2.001,50'));await inc.locator('summary').first().click();assert((await inc.textContent()).includes('25.11.26'));assert(!(await inc.textContent()).includes('Urlaub'),'Umbuchung ist keine Einnahme');
+ await wide('einnahmen');await shot('inc');await p.click('[data-a=acc][data-id*=tagesgeld]');assert((await inc.locator('.r .n').first().textContent()).includes('1,50'));assert.equal(await inc.locator('details').count(),1);
+ await p.click('text=Alle aufklappen');assert.equal(await p.locator('details:not([open])').count(),0);
  assert.deepEqual(errs,[]);console.log('Alle Tests bestanden');await b.close()})().catch(e=>{console.error(e);process.exit(1)});
