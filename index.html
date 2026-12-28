@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Mein Finanzplaner</title>
-<meta name="claude:search" content="Haushaltsbuch-App fürs Handy in Rosa. Man importiert CSV-Kontoauszüge von DKB und Trade Republic, lädt sie in ein Upload-Feld, blättert durch vergangene Monate, ordnet neue Ausgaben per Wischen fixen oder variablen Kategorien zu und sieht Kontostände, Monatsübersicht, Budgets und Prognose. Ähnlich wie Finanzguru, ein Budget- und Ausgabentracker.">
+<meta name="claude:search" content="Haushaltsbuch-App fürs Handy in Rosa. Man importiert CSV-Kontoauszüge von DKB und Trade Republic, lädt sie in ein Upload-Feld, blättert durch vergangene Monate, ordnet neue Ausgaben per Wischen fixen oder variablen Kategorien zu und sieht Kontostände, Monatsübersicht, Kuchendiagramm pro Konto, Budgets und Prognose. Ähnlich wie Finanzguru, ein Budget- und Ausgabentracker.">
 <meta name="theme-color" content="#FFC5D3">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -39,6 +39,12 @@ small,.s{font-size:14px;color:var(--mute)}
 .up.on{background:#fff}.up svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .mo{display:block;width:100%;padding:12px 0;border-top:1px solid var(--line)}.mo:first-of-type{border-top:0}.mo .bar{margin-top:5px;height:10px}
 .g{background:#D9A3B2}
+.grp{display:flex;justify-content:space-between;gap:12px;font-weight:600;padding:12px 0 4px}
+.donut{display:block;width:100%;max-width:320px;margin:auto}
+.donut path,.donut circle.sl{cursor:pointer;stroke:#fff;stroke-width:2}
+.donut .dim{opacity:.35}
+.donut text{text-anchor:middle;pointer-events:none;font-variant-numeric:tabular-nums}
+.dot{display:inline-block;width:14px;height:14px;border-radius:50%;flex:none}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .link{min-height:44px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
 .sq{display:inline-block;width:16px;height:16px;border-radius:5px;flex:none}
@@ -62,7 +68,7 @@ summary{list-style:none;cursor:pointer;padding:10px 0;min-height:44px}
 summary::-webkit-details-marker{display:none}
 details>div{padding-bottom:10px}
 nav{position:fixed;inset:auto 0 0;background:#fff;border-top:1px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px));z-index:5}
-nav div{max-width:560px;margin:auto;display:grid;grid-template-columns:repeat(4,1fr)}
+nav div{max-width:560px;margin:auto;display:grid;grid-template-columns:repeat(5,1fr)}
 nav button{min-height:52px;display:grid;justify-items:center;align-content:center;gap:2px;font-size:13px;font-weight:600;color:var(--mute);border-radius:12px;position:relative}
 nav button[aria-current]{color:var(--fix);background:var(--soft)}
 nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -148,7 +154,7 @@ const hash=s=>{let a=0xdeadbeef,b=0x41c6ce57;for(let i=0;i<s.length;i++){const c
 const catName=c=>!c?'Noch nicht zugeordnet':c==='income'?'Einnahme':c==='transfer'?'Umbuchung':c.split('/').slice(1).join(' · ');
 
 /* ---------- Zustand ---------- */
-let S,U={v:'home',acc:'all',p:null,skip:[],sheet:null},undo=null,storeOk=true,dl=null;
+let S,U={v:'home',acc:'all',p:null,skip:[],sheet:null,op:{},parts:[]},undo=null,storeOk=true,dl=null;
 const fresh=()=>({accs:{},txs:[],rules:{},ask:Object.fromEntries(ASK.map(k=>[k,true])),so:{},sal:{},cx:[],budgets:{},demo:false,ver:2});
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S));storeOk=true}catch(e){storeOk=false}};
 
@@ -256,11 +262,11 @@ function importText(texts){
 const accs=()=>Object.values(S.accs);
 const bal=a=>S.txs.reduce((s,t)=>t.a===a.id&&(!a.anchor||t.d>a.anchor.d)?s+t.c:s,a.anchor?a.anchor.c:0);
 function sums(p,acc='all'){
-  const r={inc:0,fix:0,var:0,open:0,cat:{},sub:{},tx:{}},a=pStart(p),b=pEnd(p);
+  const r={inc:0,fix:0,var:0,open:0,cat:{},sub:{},tx:{},otx:[]},a=pStart(p),b=pEnd(p);
   for(const t of S.txs){if(t.d<a||t.d>b||acc!=='all'&&t.a!==acc)continue;
     if(t.cat==='transfer')continue;
     if(t.cat==='income'){r.inc+=t.c;continue}
-    if(!t.cat){r.open-=t.c;continue}
+    if(!t.cat){r.open-=t.c;r.otx.push(t);continue}
     const[g,c]=t.cat.split('/'),k=g+'/'+c;r[g]-=t.c;r.cat[k]=(r.cat[k]||0)-t.c;r.sub[t.cat]=(r.sub[t.cat]||0)-t.c;(r.tx[k]??=[]).push(t)}
   r.out=r.fix+r.var+r.open;return r;
 }
@@ -288,6 +294,26 @@ const upload=()=>`<button class="up" data-a="csv"><svg viewBox="0 0 24 24" aria-
 const firstP=()=>S.txs.length?pOf(S.txs.reduce((m,t)=>t.d<m?t.d:m,'9999-12-31')):pOf(today());
 const months=()=>{const l=[];for(let p=pOf(today()),a=firstP();p>=a;p=shift(p,-1))l.push(p);return l};
 const mrows=l=>{const x=l.map(p=>[p,sums(p)]),m=Math.max(1,...x.flatMap(([,s])=>[s.inc,s.out]));return x.map(([p,s])=>`<button class="mo" data-a="mopen" data-p="${p}"><span class="r"><b>${pName(p)}${p===pOf(today())?' (läuft)':''}</b><b class="n">${s.inc-s.out>0?'+':''}${eur(s.inc-s.out)}</b></span><span class="bar"><i class="g" style="width:${pct(s.inc,m)}%"></i></span><span class="bar"><i class="f" style="width:${pct(s.fix,m)}%"></i><i class="v" style="width:${pct(s.var,m)}%"></i><i class="o" style="width:${pct(s.open,m)}%"></i></span><small class="n" style="white-space:normal">Einnahmen ${eur(s.inc)}, Ausgaben ${eur(s.out)}</small></button>`).join('')};
+const accSeg=()=>`<div class="seg"><button data-a="acc" data-id="all" aria-pressed="${U.acc==='all'}">Alle Konten</button>${accs().map(a=>`<button data-a="acc" data-id="${esc(a.id)}" aria-pressed="${U.acc===a.id}">${sq(a.id)}${esc(a.name)}</button>`).join('')}</div>`;
+const catKeys=(s,g)=>Object.keys(CATS[g]).map(c=>g+'/'+c).filter(k=>s.tx[k]).sort((a,b)=>s.cat[b]-s.cat[a]);
+const share=(v,t)=>t>0&&v>0?(v/t<.01?'unter 1':Math.round(v/t*100))+' %':'';
+const box=(k,name,v,bar,dot,pc,body)=>`<details data-k="${esc(k)}" ${U.op[k]?'open':''}><summary><div class="r"><span style="font-weight:600;display:flex;align-items:center;gap:8px">${dot||''}${esc(name)}</span><span class="n">${pc?`<small>${pc}</small> &nbsp;`:''}${eur(v)}</span></div>${bar?`<div class="bar" style="margin-top:6px">${bar}</div>`:''}</summary><div>${body}</div></details>`;
+function catBox(s,k,bar,dot,pc){ // Buchungen einer Kategorie, nach Unterkategorien gruppiert
+  const by={};for(const t of[...s.tx[k]].sort(byDate))(by[t.cat]??=[]).push(t);
+  const l=Object.keys(by).sort((a,b)=>s.sub[b]-s.sub[a]),flat=l.length===1&&l[0]===k;
+  return box(k,catName(k),s.cat[k],bar,dot,pc,l.map(c=>(flat?'':`<div class="grp"><span>${esc(c===k?'Allgemein':c.split('/')[2])}</span><span class="n">${eur(s.sub[c])}</span></div>`)+by[c].map(row).join('')).join(''))}
+const openBox=(s,pc)=>box('open','Noch nicht zugeordnet',s.open,'','<i class="dot" style="background:#D8C9CE"></i>',pc,[...s.otx].sort(byDate).map(row).join(''));
+/* Kuchendiagramm: feste Farbe pro Kategorie, geprüfte Reihenfolge für Farbfehlsichtigkeit */
+const PIE=['#257de0','#f47230','#00b894','#f2a600','#ee7fac','#008a17','#6a4ce2','#ec4647'];
+const SLOT=['fix/Miete','fix/Unterhalt','fix/Sparen','fix/Freizeit','var/Shopping','var/Ausgehen','fix/Auto','fix/Haustier'];
+const mid=k=>{const x=U.parts.find(p=>p[0]===k),n=x?x[1]:'Kosten gesamt';return`<text x="100" y="86" font-size="${n.length>16?9:11}" fill="#7A4A5B">${esc(n)}</text><text x="100" y="107" font-size="19" font-weight="700" fill="#3A1020">${eur(x?x[2]:U.tot)}</text>${x?`<text x="100" y="123" font-size="11" fill="#7A4A5B">${share(x[2],U.tot)}</text>`:''}`};
+function donut(parts,tot){
+  let a=0;const pt=(r,t)=>`${(100+r*Math.sin(t)).toFixed(2)} ${(100-r*Math.cos(t)).toFixed(2)}`,T=2*Math.PI;
+  const sl=parts.map(x=>{const b=a,w=x.v/tot*T,e=a+=w,m=b+w/2,big=w>Math.PI?1:0,at=`class="sl${U.sel&&U.sel!==x.k?' dim':''}" data-a="slice" data-s="${esc(x.k)}"`;
+    const shape=parts.length===1?`<circle cx="100" cy="100" r="77" ${at} style="fill:none;stroke:${x.f};stroke-width:38"/>`:`<path ${at} fill="${x.f}" d="M${pt(96,b)}A96 96 0 ${big} 1 ${pt(96,e)}L${pt(58,e)}A58 58 0 ${big} 0 ${pt(58,b)}Z"/>`;
+    return shape+(x.v/tot>=.07?`<text x="${(100+77*Math.sin(m)).toFixed(1)}" y="${(100-77*Math.cos(m)+4).toFixed(1)}" font-size="11" font-weight="700" fill="${['#008a17','#6a4ce2','#8C7A81'].includes(x.f)?'#fff':'#1d0810'}">${share(x.v,tot)}</text>`:'')}).join('');
+  return`<svg class="donut" viewBox="0 0 200 200" role="img" aria-label="Kuchendiagramm der Kosten pro Kategorie, Werte stehen in der Liste darunter">${sl}<g id="mid">${mid(U.sel)}</g></svg>
+  <p class="s" style="display:flex;flex-wrap:wrap;gap:6px 14px;justify-content:center">${parts.map(x=>`<span style="display:inline-flex;align-items:center;gap:6px"><i class="dot" style="background:${x.f}"></i>${esc(x.n)}</span>`).join('')}</p>`}
 const split=s=>{const m=Math.max(1,s.fix+s.var+s.open);return`<div class="bar" style="height:20px;border-radius:8px;margin:10px 0">${[['f',s.fix],['v',s.var],['o',s.open]].map(([k,x])=>`<i class="${k}" style="width:${pct(x,m)}%"></i>`).join('')}</div>${[['f','Fixe Kosten',s.fix],['v','Variable Kosten',s.var],['o','Noch nicht zugeordnet',s.open]].filter((x,i)=>i<2||x[2]).map(([k,n,x])=>`<div class="r" style="padding:3px 0"><span><i class="sq ${k}" style="border-radius:8px;width:12px;height:12px"></i> ${n}</span><b class="n">${eur(x)}</b></div>`).join('')}`};
 
 /* ---------- Ansichten ---------- */
@@ -301,7 +327,7 @@ home(){
   ${n?`<button class="btn main" data-a="go" data-v="swipe">${n} neue ${n===1?'Buchung':'Buchungen'} zuordnen</button>`:''}
   ${S.txs.length&&!usual?'<p class="note">Noch kein Gehalt erkannt, der Monat startet deshalb am 29. Öffne deine Gehaltsbuchung und setze den Haken „Das ist mein Gehalt“.</p>':''}
   <section class="card"><div class="r"><h2 style="margin:0">${pName(p)}</h2><b class="n">${eur(f.now.out)}</b></div><small>seit ${dmy(pStart(p))}${SAL[shift(p,-1)]?', gestartet mit dem Gehalt':''}</small>${split(f.now)}
-  <div class="note r" style="margin-top:12px"><span>Bleibt voraussichtlich übrig<br><small>${f.left?`noch ${f.left} ${f.left===1?'Tag':'Tage'} bis zum ${dmy(add(pEnd(p),1))}`:'letzter Tag des Finanzmonats'}</small></span><b class="n" style="font-size:22px">${eur(f.rest)}</b></div></section>
+  <div class="note r" style="margin-top:12px"><span>Bleibt voraussichtlich übrig<br><small>${f.left?`noch ${f.left} ${f.left===1?'Tag':'Tage'} bis zum ${dmy(add(pEnd(p),1))}`:'letzter Tag des Finanzmonats'}</small></span><b class="n" style="font-size:22px">${eur(f.rest)}</b></div><button class="btn" style="width:100%;margin-top:10px" data-a="mopen" data-p="${p}">Kosten nach Kategorien</button></section>
   ${months().length>1?`<section class="card"><div class="r"><h2 style="margin:0">Vergangene Monate</h2><button class="link" data-a="go" data-v="hist">Alle</button></div>${mrows(months().slice(1,4))}</section>`:''}
   <section class="card"><div class="r"><h2>Letzte Buchungen</h2><button class="link" data-a="go" data-v="list">Alle</button></div>${list([...S.txs].sort(byDate).slice(0,6),'Noch keine Buchungen. Importiere deinen ersten Kontoauszug.')}</section>${legend()}
   ${S.demo?'<p class="s">Das sind erfundene Beispieldaten. Beim ersten Import verschwinden sie automatisch.</p>':''}`},
@@ -316,13 +342,27 @@ accs(){
   <button class="btn" style="background:#fff" data-a="over" data-id="all">Gesamtübersicht über alle Konten</button>
   <p class="s">Bei Trade Republic zählt nur das Geld auf dem Konto, nicht der Wert deines Depots.</p>`},
 hist(){const l=months();return`<div class="r top"><button class="ic" data-a="go" data-v="home" aria-label="Zurück" style="background:#fff">‹</button><h1 style="flex:1">Alle Monate</h1></div>
-  <section class="card"><p class="s">Oben Einnahmen, darunter Ausgaben. Antippen zeigt alle Kategorien und Buchungen des Monats.</p>${mrows(l)}</section>`},
+  <section class="card"><p class="s">Oben Einnahmen, darunter Ausgaben. Antippen zeigt die Kosten des Monats nach Kategorien.</p>${mrows(l)}</section>`},
 over(){
-  const s=sums(U.p,U.acc),sec=(g,n)=>`<section class="card"><div class="r"><h2>${n}</h2><b class="n">${eur(s[g])}</b></div>${Object.keys(CATS[g]).filter(c=>s.tx[g+'/'+c]).sort((a,b)=>s.cat[g+'/'+b]-s.cat[g+'/'+a]).map(c=>{const k=g+'/'+c;return`<details><summary><div class="r"><span style="font-weight:600">${esc(c)}</span><span class="n">${eur(s.cat[k])}</span></div><div class="bar" style="margin-top:6px"><i class="${g[0]}" style="width:${pct(s.cat[k],Math.max(...Object.values(s.cat)))}%"></i></div></summary><div>${CATS[g][c].filter(x=>s.sub[k+'/'+x]).map(x=>`<div class="r s"><span>${x}</span><span class="n">${eur(s.sub[k+'/'+x])}</span></div>`).join('')}${s.tx[k].sort(byDate).map(row).join('')}</div></details>`}).join('')||'<p class="s">In diesem Monat keine Ausgaben.</p>'}</section>`;
-  return`<div class="r top"><button class="ic" data-a="go" data-v="home" aria-label="Zurück" style="background:#fff">‹</button><h1 style="flex:1">${U.acc==='all'?'Gesamtübersicht':esc(S.accs[U.acc]?.name)}</h1></div>
-  <section class="card" style="display:grid;gap:14px"><div class="seg"><button data-a="over" data-id="all" aria-pressed="${U.acc==='all'}">Alle Konten</button>${accs().map(a=>`<button data-a="over" data-id="${esc(a.id)}" aria-pressed="${U.acc===a.id}">${sq(a.id)}${esc(a.name)}</button>`).join('')}</div>${month()}
+  const s=sums(U.p,U.acc),mx=Math.max(1,...Object.values(s.cat)),keys=['fix','var'].flatMap(g=>catKeys(s,g)),all=keys.length&&keys.every(k=>U.op[k]);
+  const sec=(g,n)=>`<section class="card"><div class="r"><h2>${n}</h2><b class="n">${eur(s[g])}</b></div>${catKeys(s,g).map(k=>catBox(s,k,`<i class="${g[0]}" style="width:${pct(s.cat[k],mx)}%"></i>`)).join('')||'<p class="s">In diesem Monat keine Ausgaben.</p>'}</section>`;
+  return`<div class="r top"><button class="ic" data-a="go" data-v="${U.back||'home'}" aria-label="Zurück" style="background:#fff">‹</button><h1 style="flex:1">${U.acc==='all'?'Gesamtübersicht':esc(S.accs[U.acc]?.name)}</h1></div>
+  <section class="card" style="display:grid;gap:14px">${accSeg()}${month()}
   <div class="two"><div><small>Einnahmen</small><br><b class="n" style="font-size:22px">${eur(s.inc)}</b></div><div><small>Ausgaben</small><br><b class="n" style="font-size:22px">${eur(s.out)}</b></div></div><div>${split(s)}</div></section>
-  ${sec('fix','Fixe Kosten')}${sec('var','Variable Kosten')}${legend()}`},
+  ${keys.length?`<div class="two"><button class="btn" style="background:#fff" data-a="openall" data-n="${all?'':1}">${all?'Alle zuklappen':'Alle aufklappen'}</button><button class="btn" style="background:#fff" data-a="todash">Als Diagramm</button></div>`:''}
+  ${sec('fix','Fixe Kosten')}${sec('var','Variable Kosten')}${s.open?`<section class="card">${openBox(s)}</section>`:''}${legend()}`},
+dash(){
+  const s=sums(U.p,U.acc),g=U.dg||'all',keys=(g==='all'?['fix','var']:[g]).flatMap(x=>catKeys(s,x)).sort((a,b)=>s.cat[b]-s.cat[a]);
+  const pos=keys.filter(k=>s.cat[k]>0),top=pos.slice(0,8),slot={},open=g==='all'?Math.max(0,s.open):0;
+  for(const k of top){const i=SLOT.indexOf(k);if(i>=0)slot[k]=i}
+  for(const k of top)if(slot[k]==null)slot[k]=PIE.findIndex((_,i)=>!Object.values(slot).includes(i));
+  const rest=pos.slice(8).reduce((n,k)=>n+s.cat[k],0),parts=top.sort((a,b)=>slot[a]-slot[b]).map(k=>({k,n:catName(k),v:s.cat[k],f:PIE[slot[k]]}));
+  if(rest)parts.push({k:'rest',n:'Weitere',v:rest,f:'#8C7A81'});if(open)parts.push({k:'open',n:'Noch nicht zugeordnet',v:open,f:'#D8C9CE'});
+  const tot=parts.reduce((n,x)=>n+x.v,0),seg=(v,n)=>`<button data-a="dgrp" data-g="${v}" aria-pressed="${g===v}">${n}</button>`;
+  U.parts=parts.map(({k,n,v})=>[k,n,v]);U.tot=tot;if(!parts.some(x=>x.k===U.sel))U.sel=null;
+  return`<h1 class="top">Dashboard</h1><section class="card" style="display:grid;gap:14px">${accSeg()}${month()}<div class="seg">${seg('all','Alle Kosten')}${seg('fix','Fix')}${seg('var','Variabel')}</div>
+  ${tot?donut(parts,tot):`<p class="note">Für diese Auswahl gibt es in diesem Monat keine Kosten.${U.p>firstP()?' Mit dem Pfeil links kommst du zu früheren Monaten.':''}</p>`}</section>
+  ${keys.length||open?`<section class="card"><h2>Kosten pro Kategorie</h2>${keys.map(k=>{const c=slot[k]!=null?PIE[slot[k]]:'#8C7A81';return catBox(s,k,`<i style="width:${pct(s.cat[k],tot)}%;background:${c}"></i>`,`<i class="dot" style="background:${c}"></i>`,share(s.cat[k],tot))}).join('')}${open?openBox(s,share(open,tot)):''}</section>`:''}${legend()}`},
 swipe(){
   let l=pend().filter(t=>!U.skip.includes(t.id));const sk=pend().length-l.length;
   if(!l.length)return`<h1 class="top">Zuordnen</h1><section class="card" style="display:grid;gap:14px"><h2 style="margin:0">${sk?`${sk} übersprungen`:'Alles zugeordnet'}</h2><p>${sk?'Du kannst sie dir jetzt noch einmal ansehen.':'Neue Händler tauchen nach dem nächsten Import hier auf. Bekannte sortiert die App selbst ein.'}</p>${sk?'<button class="btn main" data-a="unskip">Übersprungene ansehen</button>':'<button class="btn main" data-a="go" data-v="data">Kontoauszug importieren</button>'}</section>`;
@@ -344,7 +384,7 @@ data(){return`<div class="r top"><button class="ic" data-a="go" data-v="home" ar
   <button class="link" data-a="wipe">Alle Daten löschen</button>`}
 };
 function results(){const q=(U.q||'').toLowerCase().trim();const l=S.txs.filter(t=>!q||[title(t),t.p,t.u,t.note,catName(t.cat),S.accs[t.a]?.name].join(' ').toLowerCase().includes(q)).sort(byDate),m=U.more||80;return list(l.slice(0,m),'Nichts gefunden.')+(l.length>m?'<button class="btn" style="width:100%" data-a="more">Mehr anzeigen</button>':'')}
-const NAV=[['home','Start','M4 11 12 4l8 7v9H4z'],['swipe','Zuordnen','M7 8 3 12l4 4M17 8l4 4-4 4M3 12h18'],['list','Buchungen','M4 6h16M4 12h16M4 18h10'],['plan','Planung','M5 20V10M12 20V4M19 20v-7']];
+const NAV=[['home','Start','M4 11 12 4l8 7v9H4z'],['swipe','Zuordnen','M7 8 3 12l4 4M17 8l4 4-4 4M3 12h18'],['list','Buchungen','M4 6h16M4 12h16M4 18h10'],['dash','Dashboard','M12 3a9 9 0 1 0 9 9h-9zM16 3.500A9 9 0 0 1 20.500 8H16z'],['plan','Planung','M5 20V10M12 20V4M19 20v-7']];
 function render(top){
   syncCats();
   const w=storeOk?'':'<p class="note" role="alert">Dieser Browser speichert gerade nichts. Sichere deine Daten, bevor du die Seite schließt.</p>';
@@ -409,8 +449,10 @@ addEventListener('keydown',e=>{if(U.v!=='swipe'||dlg.open||/INPUT/.test(e.target
 
 /* ---------- Aktionen ---------- */
 const A={
-  go(b){U.v=b.v;if(b.v==='list')U.more=80;render(true)},over(b){const same=U.v==='over';if(!same)U.p=pOf(today());U.v='over';U.acc=b.id;render(!same)},
-  mopen(b){U.v='over';U.acc='all';U.p=b.p;render(true)},
+  go(b){U.v=b.v;if(b.v==='list')U.more=80;if(b.v==='dash'){U.acc='all';U.sel=null;U.p=pOf(today());if(!sums(U.p).out&&U.p>firstP())U.p=shift(U.p,-1)}render(true)},over(b){const same=U.v==='over';if(!same)U.p=pOf(today());U.v='over';U.back=b.id==='all'?'home':'accs';U.acc=b.id;U.op={};render(!same)},
+  acc(b){U.acc=b.id;U.sel=null;render()},dgrp(b){U.dg=b.g;U.sel=null;render()},todash(){U.v='dash';U.dg='all';U.sel=null;render(true)},
+  slice(b){U.sel=U.sel===b.s?null:b.s;render()},openall(b){const s=sums(U.p,U.acc);U.op={};if(b.n)for(const k in s.tx)U.op[k]=1;render()},
+  mopen(b){U.back=U.v;U.v='over';U.acc='all';U.op={};U.p=b.p;render(true)},
   mon(b){U.p=shift(U.p,+b.n);render()},edit(b){openTx(b.id)},dir(b){fly(b.d)},close(){dlg.close()},cat(b){commit(b.c)},savetx(){commit()},grp(b){Object.assign(U.sheet,{g:b.g,add:false,par:'',err:''});sheet()},
   own(){const t=S.txs.find(x=>x.id===$('.sw.t').dataset.id);U.sheet={k:'tx',id:t.id,title:title(t),note:t.note||'',ask:!!S.ask[t.k],so:isSO(t),sal:isSal(t)};commit('transfer')},
   addcat(b){Object.assign(U.sheet,{add:true,par:b.c,err:''});sheet();$('#fC').focus()},
@@ -439,6 +481,8 @@ const A={
   wipe(){U.sheet={k:'wipe'};sheet()},wipe2(){S=fresh();save();U.sheet=null;dlg.close();U.v='home';render(true)}
 };
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)A[b.dataset.a]?.(b.dataset)});
+document.addEventListener('toggle',e=>{const k=e.target.dataset?.k;if(k){if(e.target.open)U.op[k]=1;else delete U.op[k]}},true);
+$('#app').addEventListener('pointerover',e=>{if(e.pointerType==='mouse'&&$('#mid'))$('#mid').innerHTML=mid(e.target.dataset?.s||U.sel)});
 document.addEventListener('input',e=>{if(e.target.id==='q'){U.q=e.target.value;U.more=80;$('#res').innerHTML=results()}});
 async function loadFiles(fs){if(!fs.length)return;const before=JSON.stringify(S);
   try{const x=await Promise.all(fs.map(async f=>[f.name,decode(await f.arrayBuffer())])),r=importText(x);save();undo=before;U.v=r.offen?'swipe':'home';render(true);

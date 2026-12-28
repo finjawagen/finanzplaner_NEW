@@ -36,7 +36,7 @@ const tr=[TH,'x,2026-12-03,DEFAULT,CASH,TRANSFER_IN,,,,,,300.000000,,,EUR,,,,"In
  // Finanzmonat Dezember: 30.11.-Miete drin, 29.10. nicht
  await p.click('[data-a=over][data-id=all] >> nth=0');const t=await p.textContent('#app');assert(t.includes('29.11.26 bis 28.12.26'),t.slice(0,300));assert(t.includes('801,00'),'offen: 700+51+20+30, ohne Oktobermiete');assert(t.includes('25,44'),'Lidl-Summe');
  await p.reload();s=await st();assert.equal(s.txs.length,12);
- await p.setViewportSize({width:360,height:700});for(const v of ['home','swipe','list','plan']){await p.click(`nav [data-v=${v}]`);await wide(v)}
+ await p.setViewportSize({width:360,height:700});for(const v of ['home','swipe','list','dash','plan']){await p.click(`nav [data-v=${v}]`);await wide(v)}
  // ---- Gehalt um den 26., Tagesgeld, kein grünes Kästchen bei Fitnessstudio/Handy
  await p.evaluate(()=>localStorage.clear());await p.clock.setFixedTime(new Date('2026-12-24T12:00:00'));await p.reload();
  const g=(d,p2,u,b,m)=>r(d,p2,u,b,m),kopf=(n,i,k)=>['\uFEFF"'+n+'";"'+i+'"','""','"Kontostand vom 24.12.2026:";"'+k+' EUR"','""',H];
@@ -97,4 +97,21 @@ await p.click('.total');await shot('accs2');await wide('accs2');
  o=await uebersicht();assert(o.includes('Hochzeit')&&o.includes('Sparen'));
  await p.click('nav [data-v=plan]');await p.click('[data-a=man][data-c=Sparen]');await p.click('[data-c="fix/Sparen/Hochzeit"]');s=await st();assert.equal(s.txs.filter(t=>t.c===-10000&&!t.cat).length,2);
  await p.click('[data-a=undo]');s=await st();assert.equal(s.txs.filter(t=>t.cat==='fix/Sparen/Hochzeit').length,2);await wide('plan2');
+ // ---- Monat nach Kategorien und Dashboard
+ await p.evaluate(()=>localStorage.clear());await p.reload();await p.click('.mo:has-text("November 2026")');
+ o=await p.textContent('#app');assert(o.includes('November 2026'));
+ const det=p.locator('details[data-k="fix/Unterhalt"]');await det.locator('summary').click();assert.deepEqual((await det.locator('.grp span:first-child').allTextContents()).sort(),['Internet','Lebensmittel','Strom']);
+ // Gruppensummen ergeben die Kategorie
+ const zahl=x=>Math.round(parseFloat(x.replace(/[^\d,-]/g,'').replace(',','.'))*100);
+ const gs=(await det.locator('.grp .n').allTextContents()).map(zahl).reduce((a,b)=>a+b,0),bs=(await det.locator('.tx .n').allTextContents()).map(zahl).reduce((a,b)=>a+b,0);assert.equal(gs,-bs);
+ await det.scrollIntoViewIfNeeded();await wide('kategorien');await shot('kategorien');
+ await p.click('text=Alle aufklappen');assert.equal(await p.locator('details:not([open])').count(),0);await p.click('text=Alle zuklappen');assert.equal(await p.locator('details[open]').count(),0);
+ await p.click('text=Als Diagramm');assert((await p.textContent('#app')).includes('November 2026'));await wide('dash');await p.screenshot({path:`${out}/dash.png`,fullPage:true});
+ const summe=async()=>(await p.mouse.move(2,2),0)||zahl((await p.locator('#mid text').nth(1).textContent())),liste=async()=>(await p.locator('details summary .r > .n').allTextContents()).map(x=>zahl(x.split('%').pop())).reduce((a,b)=>a+b,0);
+ const ges=await summe();assert.equal(ges,await liste());let teil=0;
+ for(const id of ['d','dkb-tagesgeld-x','tr']){await p.click(`[data-a=acc][data-id="${id}"]`);if(await p.locator('#mid').count()){assert.equal(await summe(),await liste());teil+=await summe()}else assert((await p.textContent('#app')).includes('keine Kosten'))}
+ assert.equal(teil,ges,'Konten ergeben zusammen die Gesamtsumme');
+ await p.click('[data-a=acc][data-id=all]');await p.locator('.sl[data-s="fix/Miete"]').click({position:{x:12,y:30}});assert((await p.textContent('#mid')).includes('Miete'));assert((await p.textContent('#mid')).includes('690,00'));await shot('slice');
+ await p.click('[data-a=dgrp][data-g=var]');assert.equal(await p.locator('.sl[data-s^="fix/"]').count(),0);
+ await p.click('nav [data-v=home]');await p.click('nav [data-v=dash]');await p.click('[data-a=dgrp][data-g=all]');assert.equal(await summe(),await liste());
  assert.deepEqual(errs,[]);console.log('Alle Tests bestanden');await b.close()})().catch(e=>{console.error(e);process.exit(1)});
