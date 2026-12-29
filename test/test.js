@@ -159,4 +159,29 @@ await p.click('.total');await shot('accs2');await wide('accs2');
  let sx=await so2.textContent();assert(sx.includes('1.100,00')&&sx.includes('800,00')&&sx.includes('300,00')&&!sx.includes('Kiosk'));assert.equal(await so2.locator('details .tx').count(),1);
  assert((await p.textContent('#app')).includes('davon Daueraufträge am 29.'));assert((await p.locator('.two:has-text("Ausgaben") b').nth(1).textContent()).includes('814,00'),'zählt nur einmal: 700+100+9+5');
  await wide('so');await so2.scrollIntoViewIfNeeded();await p.locator('#toast').evaluate(e=>e.style.display='none');await so2.screenshot({path:`${out}/so.png`});
+ // ---- Ausgabenliste, Budgets aus Daueraufträgen, Abfrage bei neuen
+ await p.evaluate(()=>localStorage.clear());await p.clock.setFixedTime(new Date('2026-12-20T12:00:00'));await p.reload();
+ const g1=[...dl2,dz('29.10.26','Strom AG','Abschlag','-50,00'),dz('30.11.26','Strom AG','Abschlag','-55,00'),dz('28.11.26','Lidl/Ort','VISA Debit','-40,00'),dz('10.11.26','Lidl/Ort','VISA Debit','-60,00')],k77=l=>[...kopf('Girokonto','DE77','100,00'),...l].join('\n');
+ await up(k77(g1),trIn);await p.click('nav [data-v=home]');await p.click('[data-a=see][data-s=out]');
+ const outC=p.locator('#out');assert(await outC.locator('details').getAttribute('open')!==null);
+ const liA=(await outC.locator('.tx .n').allTextContents()).map(zahl);assert.equal(-liA.reduce((a,b)=>a+b,0),70000+10000+900+500+4000+5500);assert(!(await outC.textContent()).includes('Ich TR'));
+ await p.click('[data-a=by][data-n=c]');assert.equal(zahl(await outC.locator('.tx .n').first().textContent()),-70000);await wide('out');
+ await p.click('nav [data-v=home]');await p.click('[data-a=see][data-s=inc]');assert((await p.textContent('#inc')).includes('Gehalt'));
+ // Neue Daueraufträge: Vermieter, Urlaub, Verein (Strom wechselt den Betrag, noch unbekannt). Umbuchung wird nicht gefragt
+ await p.click('nav [data-v=plan]');await p.click('.note[data-v=sos]');let q=await p.textContent('#app');assert(q.includes('Vermieter')&&q.includes('Verein')&&!q.includes('Strom AG'));await wide('sos');
+ const wahl=async(n,c)=>{await p.locator(`div:has(> .r:has-text("${n}")) > .r [data-a=sobud]`).first().click();assert((await p.textContent('dialog')).includes('Zu welchem Budget'));await p.click(`[data-c="${c}"]`)};
+ await wahl('Vermieter','fix/Miete');s=await st();assert(s.txs.filter(t=>t.p==='Vermieter').every(t=>t.cat==='fix/Miete'));
+ await wahl('Urlaub','fix/Sparen/Urlaub');
+ await p.click('nav [data-v=plan]');const bud=c=>p.locator(`[data-b="${c}"]`).inputValue();assert.equal(await bud('fix/Miete'),'700');assert.equal(await bud('fix/Sparen'),'100');assert.equal((await st()).budgets['fix/Miete'],undefined,'automatisch, nicht fest gespeichert');
+ await p.fill('[data-b="fix/Miete"]','750');await p.keyboard.press('Tab');assert.equal(await bud('fix/Miete'),'750');await p.fill('[data-b="fix/Miete"]','');await p.keyboard.press('Tab');assert.equal(await bud('fix/Miete'),'700');
+ // Strom von Hand als Dauerauftrag, dazu Einkäufe in derselben Kategorie: Budget = Dauerauftrag + Schnitt der übrigen Kosten
+ await p.click('nav [data-v=list]');await p.click('.tx:has-text("Strom AG") >> nth=0');await p.check('#fS');await p.click('[data-c="fix/Unterhalt/Strom"]');await p.click('.tx:has-text("Lidl") >> nth=0');await p.click('[data-c="fix/Unterhalt/Lebensmittel"]');
+ await p.click('nav [data-v=plan]');assert.equal(await bud('fix/Unterhalt'),'115');assert((await p.textContent('#app')).includes('Aus Daueraufträgen: 55,00'));await p.locator('[data-b="fix/Unterhalt"]').scrollIntoViewIfNeeded();await shot('budget');
+ // Nächster Monat: Mieterhöhung wird erkannt, Budget zieht nach, ohne erneute Frage; neuer Dauerauftrag wird gefragt
+ await p.clock.setFixedTime(new Date('2027-01-31T12:00:00'));await p.reload();
+ await up(k77([...g1,dz('29.12.26','Vermieter','Miete','-720,00'),dz('29.12.26','Bausparen','Rate','-45,00'),dz('29.01.27','Vermieter','Miete','-720,00'),dz('29.01.27','Bausparen','Rate','-45,00')]));
+ await p.click('nav [data-v=plan]');assert.equal(await bud('fix/Miete'),'720');await p.click('.note[data-v=sos]');q=await p.locator('.card:has-text("Neu erkannt")').textContent();assert(q.includes('Bausparen')&&!q.includes('Vermieter'));
+ await wahl('Bausparen','fix/Versicherungen');await p.click('nav [data-v=plan]');assert.equal(await bud('fix/Versicherungen'),'45');assert.equal(await bud('fix/Sparen'),'','beendeter Dauerauftrag füllt nicht mehr');
+ // Demo: Vorschläge übernehmen
+ await p.evaluate(()=>localStorage.clear());await p.clock.setFixedTime(new Date('2026-12-20T12:00:00'));await p.reload();await p.click('.note[data-v=sos]');await shot('sos');await p.click('[data-a=sook]:not([data-id])');assert.equal(await p.locator('text=Neu erkannt').count(),0);await p.click('nav [data-v=home]');assert.equal(await p.locator('.note[data-v=sos]').count(),0);
  assert.deepEqual(errs,[]);console.log('Alle Tests bestanden');await b.close()})().catch(e=>{console.error(e);process.exit(1)});
