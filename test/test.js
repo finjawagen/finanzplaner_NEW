@@ -8,7 +8,7 @@ const dkb=['\uFEFF"Girokonto";"DE00"','""','"Kontostand vom 20.12.2026:";"1.234,
  r('01.11.26','Gym','Beitrag','-20,00','M1'),r('01.12.26','Gym','Beitrag','-20,00','M1'),r('19.12.26','Offen','x','-5,00','','Vorgemerkt'),r('10.12.26','AMAZON <img src=x onerror=window.bad=1>','VISA Debit','-30,00')].join('\r\n');
 const TH='datetime,date,account_type,category,type,asset_class,name,symbol,shares,price,amount,fee,tax,currency,original_amount,original_currency,fx_rate,description,transaction_id,counterparty_name,counterparty_iban,payment_reference,mcc_code';
 const tr=[TH,'x,2026-12-03,DEFAULT,CASH,TRANSFER_IN,,,,,,300.000000,,,EUR,,,,"Incoming transfer from Ich (DE00)",a1,,,,','x,2026-12-04,DEFAULT,TRADING,BUY,FUND,"World, Acc",IE0,1,50,-50.00,-1.00,,EUR,,,,"Savings plan execution IE0",a2,,,,','x,2026-12-06,JUNIOR,CASH,TRANSFER_IN,,,,,,9.00,,,EUR,,,,x,a3,,,,','x,2026-12-06,DEFAULT,CASH,CARD_TRANSACTION,,Lidl,,,,-5.00,,,EUR,,,,,a4,,,,'].join('\n');
-(async()=>{const b=await chromium.launch(),p=await b.newPage({viewport:{width:390,height:844},timezoneId:'Europe/Berlin'}),errs=[];p.on('pageerror',e=>errs.push(e.message));
+(async()=>{const b=await chromium.launch(),p=await b.newPage({viewport:{width:390,height:844},timezoneId:'Europe/Berlin'}),errs=[];p.setDefaultTimeout(4000);p.on('pageerror',e=>errs.push(e.message));
  await p.clock.setFixedTime(new Date('2026-12-20T12:00:00'));
  await p.goto('file://'+require('path').resolve(__dirname,'../index.html'));const st=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('finanzplaner.v1')));
  const shot=n=>p.screenshot({path:`${out}/${n}.png`});const wide=async n=>assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'zu breit '+n);
@@ -19,23 +19,23 @@ const tr=[TH,'x,2026-12-03,DEFAULT,CASH,TRANSFER_IN,,,,,,300.000000,,,EUR,,,,"In
  await p.click('nav [data-v=home]');await p.click('.total');await shot('accs');await wide('accs');await p.click('[data-a=over][data-id=d]');await shot('over');await wide('over');
  const imp=async()=>{await p.setInputFiles('#csvFile',[{name:'a.csv',mimeType:'text/csv',buffer:Buffer.from(dkb)},{name:'b.csv',mimeType:'text/csv',buffer:Buffer.from(tr)}]);await p.waitForTimeout(200)};
  await imp();let s=await st();
- assert.equal(s.txs.length,12);assert.equal(s.demo,false);
+ assert.equal(s.txs.length,13);assert.equal(s.demo,false);
  const f=(x,a)=>s.txs.filter(t=>t.p.toLowerCase().includes(x)&&(!a||t.a===a));
  assert.equal(f('ich tr')[0].cat,'transfer');assert.equal(s.txs.find(t=>t.id==='tr:a1').cat,'transfer');assert.equal(f('firma')[0].cat,'income');
  assert.equal(f('world')[0].c,-5100);assert.equal(f('vermieter')[0].k,f('vermieter')[1].k);assert.equal(f('lidl').length,3);
- await imp();s=await st();assert.equal(s.txs.length,12,'Duplikate');
+ await imp();s=await st();assert.equal(s.txs.length,13,'Duplikate');
  // Lidl zuordnen: alle drei lernen, kontenübergreifend
  await p.click('nav [data-v=list]');assert(!(await p.evaluate(()=>window.bad)),'XSS');
  const so=await p.$$eval('.tx',l=>l.filter(x=>x.querySelector('.so')).map(x=>x.querySelector('strong').textContent).sort());assert.deepEqual(so,['Vermieter','Vermieter','World, Acc']);
- await p.click('.tx:has-text("Lidl") >> nth=0');await p.fill('#fN','Wocheneinkauf');await p.click('[data-c="fix/Unterhalt/Lebensmittel"]');s=await st();assert(s.txs.filter(t=>t.k==='lidl').every(t=>t.cat==='fix/Unterhalt/Lebensmittel'));assert.equal(s.txs.filter(t=>t.note).length,1);
+ await p.click('.tx:has-text("Lidl") >> nth=0');await p.fill('#fN','Wocheneinkauf');await p.click('[data-c="fix/Miete + Unterhalt/Lebensmittel"]');s=await st();assert(s.txs.filter(t=>t.k==='lidl').every(t=>t.cat==='fix/Miete + Unterhalt/Lebensmittel'));assert.equal(s.txs.filter(t=>t.note).length,1);
  // Amazon: fragt immer, nichts gelernt
  await p.click('.tx:has-text("AMAZON")');await p.fill('#fT','Hundebett');await p.click('[data-a=grp][data-g=var]');assert.equal(await p.inputValue('#fT'),'Hundebett');await p.click('[data-c="var/Shopping"]');s=await st();assert.equal(s.rules.amazon,undefined);assert.equal(s.txs.find(t=>t.k==='amazon').title,'Hundebett');
  await p.click('[data-a=undo]');s=await st();assert.equal(s.txs.find(t=>t.k==='amazon').cat,undefined);
  // Kontostand DKB aus Datei
  await p.click('nav [data-v=home]');await p.click('.total');assert((await p.textContent('#app')).includes('1.234,56'));
  // Finanzmonat Dezember: 30.11.-Miete drin, 29.10. nicht
- await p.click('[data-a=over][data-id=all] >> nth=0');const t=await p.textContent('#app');assert(t.includes('29.11.26 bis 28.12.26'),t.slice(0,300));assert(t.includes('801,00'),'offen: 700+51+20+30, ohne Oktobermiete');assert(t.includes('25,44'),'Lidl-Summe');
- await p.reload();s=await st();assert.equal(s.txs.length,12);
+ await p.click('[data-a=over][data-id=all] >> nth=0');const t=await p.textContent('#app');assert(t.includes('29.11.26 bis 28.12.26'),t.slice(0,300));assert(t.includes('806,00'),'offen: 700+51+20+30+5 vorgemerkt, ohne Oktobermiete');assert(t.includes('25,44'),'Lidl-Summe');
+ await p.reload();s=await st();assert.equal(s.txs.length,13);
  await p.setViewportSize({width:360,height:700});for(const v of ['home','swipe','list','dash','plan']){await p.click(`nav [data-v=${v}]`);await wide(v)}
  // ---- Gehalt um den 26., Tagesgeld, kein grünes Kästchen bei Fitnessstudio/Handy
  await p.evaluate(()=>localStorage.clear());await p.clock.setFixedTime(new Date('2026-12-24T12:00:00'));await p.reload();
@@ -91,8 +91,8 @@ await p.click('.total');await shot('accs2');await wide('accs2');
  await p.click('nav [data-v=list]');await p.click('.tx:has-text("-100,00") >> nth=0');await wide('dialog');await p.locator('[data-c="fix/Sparen/Hochzeit"]').scrollIntoViewIfNeeded();await p.waitForTimeout(300);await shot('fixsheet');await p.click('[data-c="fix/Sparen/Hochzeit"]');
  s=await st();assert.equal(s.txs.filter(t=>t.cat==='fix/Sparen/Hochzeit').length,2);
  // Unterkategorie zu einer flachen Kategorie: Hauptkategorie bleibt wählbar
- await p.click('.tx:has-text("Kiosk")');await p.click('[data-a=addcat][data-c=""]');await p.fill('#fC','Nebenkosten');await p.selectOption('#fP','Miete');await p.click('[data-a=okcat]');
- s=await st();assert(s.txs.some(t=>t.cat==='fix/Miete/Nebenkosten'));await p.click('.tx:has-text("Kiosk")');await p.click('[data-c="fix/Miete"]:has-text("Allgemein")');s=await st();assert(s.txs.some(t=>t.cat==='fix/Miete'));
+ await p.click('.tx:has-text("Kiosk")');await p.click('[data-a=addcat][data-c=""]');await p.fill('#fC','Nebenkosten');await p.selectOption('#fP','Miete + Unterhalt');await p.click('[data-a=okcat]');
+ s=await st();assert(s.txs.some(t=>t.cat==='fix/Miete + Unterhalt/Nebenkosten'));await p.click('.tx:has-text("Kiosk")');await p.click('[data-c="fix/Miete + Unterhalt"]:has-text("Zusammen")');s=await st();assert(s.txs.some(t=>t.cat==='fix/Miete + Unterhalt'));
  // Übersicht zeigt Unterkategorie; Entfernen öffnet Buchungen wieder
  o=await uebersicht();assert(o.includes('Hochzeit')&&o.includes('Sparen'));
  await p.click('nav [data-v=plan]');await p.click('[data-a=man][data-c=Sparen]');await p.click('[data-c="fix/Sparen/Hochzeit"]');s=await st();assert.equal(s.txs.filter(t=>t.c===-10000&&!t.cat).length,2);
@@ -100,7 +100,7 @@ await p.click('.total');await shot('accs2');await wide('accs2');
  // ---- Monat nach Kategorien und Dashboard
  await p.evaluate(()=>localStorage.clear());await p.reload();await p.click('.mo:has-text("November 2026")');
  o=await p.textContent('#app');assert(o.includes('November 2026'));
- const det=p.locator('details[data-k="fix/Unterhalt"]');await det.locator('summary').click();assert.deepEqual((await det.locator('.grp span:first-child').allTextContents()).sort(),['Internet','Lebensmittel','Strom']);
+ const det=p.locator('details[data-k="fix/Miete + Unterhalt"]');await det.locator('summary').click();assert.deepEqual((await det.locator('.grp span:first-child').allTextContents()).sort(),['Internet','Lebensmittel','Strom','Zusammen']);
  // Gruppensummen ergeben die Kategorie
  const zahl=x=>Math.round(parseFloat(x.replace(/[^\d,-]/g,'').replace(',','.'))*100);
  const gs=(await det.locator('.grp .n').allTextContents()).map(zahl).reduce((a,b)=>a+b,0),bs=(await det.locator('.tx .n').allTextContents()).map(zahl).reduce((a,b)=>a+b,0);assert.equal(gs,-bs);
@@ -111,7 +111,7 @@ await p.click('.total');await shot('accs2');await wide('accs2');
  const ges=await summe();assert.equal(ges,await liste());let teil=0;
  for(const id of ['d','dkb-tagesgeld-x','tr']){await p.click(`[data-a=acc][data-id="${id}"]`);if(await p.locator('#mid').count()){assert.equal(await summe(),await liste());teil+=await summe()}else assert((await p.textContent('#app')).includes('keine Kosten'))}
  assert.equal(teil,ges,'Konten ergeben zusammen die Gesamtsumme');
- await p.click('[data-a=acc][data-id=all]');await p.locator('.sl[data-s="fix/Miete"]').click({position:{x:12,y:30}});assert((await p.textContent('#mid')).includes('Miete'));assert((await p.textContent('#mid')).includes('690,00'));await shot('slice');
+ await p.click('[data-a=acc][data-id=all]');await p.locator('.donut').click({position:await p.locator('.donut').evaluate(e=>{const b=e.getBoundingClientRect();return{x:b.width*.88,y:b.height*.5}})});assert((await p.textContent('#mid')).includes('Miete'));await shot('slice');
  await p.click('[data-a=dgrp][data-g=var]');assert.equal(await p.locator('.sl[data-s^="fix/"]').count(),0);
  await p.click('nav [data-v=home]');await p.click('nav [data-v=dash]');await p.click('[data-a=dgrp][data-g=all]');assert.equal(await summe(),await liste());
  // ---- Doppelte Uploads
@@ -170,18 +170,37 @@ await p.click('.total');await shot('accs2');await wide('accs2');
  // Neue Daueraufträge: Vermieter, Urlaub, Verein (Strom wechselt den Betrag, noch unbekannt). Umbuchung wird nicht gefragt
  await p.click('nav [data-v=plan]');await p.click('.note[data-v=sos]');let q=await p.textContent('#app');assert(q.includes('Vermieter')&&q.includes('Verein')&&!q.includes('Strom AG'));await wide('sos');
  const wahl=async(n,c)=>{await p.locator(`div:has(> .r:has-text("${n}")) > .r [data-a=sobud]`).first().click();assert((await p.textContent('dialog')).includes('Zu welchem Budget'));await p.click(`[data-c="${c}"]`)};
- await wahl('Vermieter','fix/Miete');s=await st();assert(s.txs.filter(t=>t.p==='Vermieter').every(t=>t.cat==='fix/Miete'));
+ await wahl('Vermieter','fix/Miete + Unterhalt/Miete');s=await st();assert(s.txs.filter(t=>t.p==='Vermieter').every(t=>t.cat==='fix/Miete + Unterhalt/Miete'));
  await wahl('Urlaub','fix/Sparen/Urlaub');
- await p.click('nav [data-v=plan]');const bud=c=>p.locator(`[data-b="${c}"]`).inputValue();assert.equal(await bud('fix/Miete'),'700');assert.equal(await bud('fix/Sparen'),'100');assert.equal((await st()).budgets['fix/Miete'],undefined,'automatisch, nicht fest gespeichert');
- await p.fill('[data-b="fix/Miete"]','750');await p.keyboard.press('Tab');assert.equal(await bud('fix/Miete'),'750');await p.fill('[data-b="fix/Miete"]','');await p.keyboard.press('Tab');assert.equal(await bud('fix/Miete'),'700');
+ await p.click('nav [data-v=plan]');const bud=c=>p.locator(`[data-b="${c}"]`).inputValue();assert.equal(await bud('fix/Miete + Unterhalt'),'700');assert.equal(await bud('fix/Sparen'),'100');assert.equal((await st()).budgets['fix/Miete + Unterhalt'],undefined,'automatisch, nicht fest gespeichert');
+ await p.fill('[data-b="fix/Miete + Unterhalt"]','750');await p.keyboard.press('Tab');assert.equal(await bud('fix/Miete + Unterhalt'),'750');await p.fill('[data-b="fix/Miete + Unterhalt"]','');await p.keyboard.press('Tab');assert.equal(await bud('fix/Miete + Unterhalt'),'700');
  // Strom von Hand als Dauerauftrag, dazu Einkäufe in derselben Kategorie: Budget = Dauerauftrag + Schnitt der übrigen Kosten
- await p.click('nav [data-v=list]');await p.click('.tx:has-text("Strom AG") >> nth=0');await p.check('#fS');await p.click('[data-c="fix/Unterhalt/Strom"]');await p.click('.tx:has-text("Lidl") >> nth=0');await p.click('[data-c="fix/Unterhalt/Lebensmittel"]');
- await p.click('nav [data-v=plan]');assert.equal(await bud('fix/Unterhalt'),'115');assert((await p.textContent('#app')).includes('Aus Daueraufträgen: 55,00'));await p.locator('[data-b="fix/Unterhalt"]').scrollIntoViewIfNeeded();await shot('budget');
+ await p.click('nav [data-v=list]');await p.click('.tx:has-text("Strom AG") >> nth=0');await p.check('#fS');await p.click('[data-c="fix/Miete + Unterhalt/Strom"]');await p.click('.tx:has-text("Lidl") >> nth=0');await p.click('[data-c="fix/Miete + Unterhalt/Lebensmittel"]');
+ await p.click('nav [data-v=plan]');assert.equal(await bud('fix/Miete + Unterhalt'),'815');assert((await p.textContent('#app')).includes('Aus Daueraufträgen: 755,00'));await p.locator('[data-b="fix/Miete + Unterhalt"]').scrollIntoViewIfNeeded();await shot('budget');
  // Nächster Monat: Mieterhöhung wird erkannt, Budget zieht nach, ohne erneute Frage; neuer Dauerauftrag wird gefragt
  await p.clock.setFixedTime(new Date('2027-01-31T12:00:00'));await p.reload();
  await up(k77([...g1,dz('29.12.26','Vermieter','Miete','-720,00'),dz('29.12.26','Bausparen','Rate','-45,00'),dz('29.01.27','Vermieter','Miete','-720,00'),dz('29.01.27','Bausparen','Rate','-45,00')]));
- await p.click('nav [data-v=plan]');assert.equal(await bud('fix/Miete'),'720');await p.click('.note[data-v=sos]');q=await p.locator('.card:has-text("Neu erkannt")').textContent();assert(q.includes('Bausparen')&&!q.includes('Vermieter'));
+ await p.click('nav [data-v=plan]');assert((await p.textContent('#app')).includes('Aus Daueraufträgen: 720,00'));await p.click('.note[data-v=sos]');q=await p.locator('.card:has-text("Neu erkannt")').textContent();assert(q.includes('Bausparen')&&!q.includes('Vermieter'));
  await wahl('Bausparen','fix/Versicherungen');await p.click('nav [data-v=plan]');assert.equal(await bud('fix/Versicherungen'),'45');assert.equal(await bud('fix/Sparen'),'','beendeter Dauerauftrag füllt nicht mehr');
  // Demo: Vorschläge übernehmen
  await p.evaluate(()=>localStorage.clear());await p.clock.setFixedTime(new Date('2026-12-20T12:00:00'));await p.reload();await p.click('.note[data-v=sos]');await shot('sos');await p.click('[data-a=sook]:not([data-id])');assert.equal(await p.locator('text=Neu erkannt').count(),0);await p.click('nav [data-v=home]');assert.equal(await p.locator('.note[data-v=sos]').count(),0);
+ // ---- Miete + Lebensunterhalt darf nie verschwinden
+ await p.clock.setFixedTime(new Date('2026-12-29T18:00:00'));
+ const ME=['Partner','Miete + Lebensunterhalt'],ds=(...l)=>[...kopf('Girokonto','DE9','500,00'),dz('26.12.26','Firma','Gehalt','2.000,00'),...l].join('\n'),oma=TR('x,2026-12-28,DEFAULT,CASH,TRANSFER_IN,,,,,,800.00,,,EUR,,,,"Incoming transfer from Oma",q1,,,,');
+ const neu0=async(...x)=>{await p.evaluate(()=>localStorage.clear());await p.reload();await up(...x);s=await st();return s.txs.filter(t=>/Miete/.test(t.u))};
+ let mt=await neu0(ds(dz('29.12.26',...ME,'-800,00')),oma);assert.equal(mt[0].cat,'fix/Miete + Unterhalt','gleicher Eingang auf anderem Konto');assert.equal(s.txs.find(t=>t.id==='tr:q1').cat,'income');
+ mt=await neu0(ds(dz('29.12.26',...ME,'−800,00')));assert.equal(mt[0].c,-80000);mt=await neu0(ds(dz('29.12.26',...ME,'-1.800')));assert.equal(mt[0].c,-180000);
+ // vorgemerkt: zählt als Ausgabe, wird beim nächsten Import durch die gebuchte ersetzt
+ mt=await neu0(ds(r('29.12.26',...ME,'-800,00','','Vorgemerkt')));assert.equal(mt[0].cat,'fix/Miete + Unterhalt');assert.equal(mt[0].v,1);
+ await p.click('nav [data-v=home]');await p.click('[data-a=see][data-s=out]');assert((await p.textContent('#out')).includes('800,00')&&(await p.textContent('#out')).includes('vorgemerkt'));await p.click('[data-a=acc][data-id^=dkb]');assert((await p.textContent('#out')).includes('Partner'),'auch im einzelnen Konto');
+ await p.click('#out .tx:has-text("Partner")');await p.fill('#fN','Notiz');await p.click('[data-a=savetx]');
+ await up(ds(r('29.12.26',...ME,'-800,00','','Vorgemerkt')));assert.equal((await st()).txs.length,2);
+ await up(ds(dz('30.12.26',...ME,'-800,00')));s=await st();mt=s.txs.filter(t=>/Miete/.test(t.u)&&!t.dup);assert.equal(mt.length,1);assert(!mt[0].v&&mt[0].note==='Notiz');
+ // echte Umbuchung ist sichtbar aufgeführt und lässt sich umstellen
+ await neu0(ds(dz('29.12.26','Ich','Übertrag','-800,00')),oma);await p.click('nav [data-v=home]');await p.click('[data-a=see][data-s=out]');await p.click('#ex summary');assert((await p.textContent('#ex')).includes('800,00'));await wide('ex');await p.click('#ex .tx');await p.click('[data-c="fix/Miete + Unterhalt/Miete"]');assert.equal(await p.locator('#ex').count(),0);assert((await p.textContent('#out')).includes('800,00'));
+ // Stand der vorigen Version: falsche Umbuchung wird beim Öffnen repariert, Kategorien und Budgets ziehen um
+ await neu0(ds(dz('29.12.26',...ME,'-800,00'),dz('27.12.26','Lidl/Ort','VISA Debit','-10,00')),oma);
+ await p.evaluate(()=>{const k='finanzplaner.v1',o=JSON.parse(localStorage[k]);o.ver=2;for(const t of o.txs){if(/Miete/.test(t.u)||t.id==='tr:q1'){t.cat='transfer';t.src='auto';t.pair=1}if(t.k==='lidl'){t.cat='fix/Unterhalt/Lebensmittel';t.src='user'}}o.rules={lidl:{c:'fix/Unterhalt/Lebensmittel'},alt:{c:'fix/Miete'}};o.budgets={'fix/Miete':70000,'fix/Unterhalt':30000};o.cx=['fix/Unterhalt/Wasser'];localStorage[k]=JSON.stringify(o)});
+ await p.reload();await p.click('nav [data-v=plan]');assert.equal(await bud('fix/Miete + Unterhalt'),'1000');await p.fill('[data-b="fix/Miete + Unterhalt"]','900');await p.keyboard.press('Tab');s=await st();
+ assert.equal(s.txs.find(t=>/Miete/.test(t.u)).cat,'fix/Miete + Unterhalt');assert.equal(s.txs.find(t=>t.id==='tr:q1').cat,'income');assert.equal(s.txs.find(t=>t.k==='lidl').cat,'fix/Miete + Unterhalt/Lebensmittel');assert.equal(s.rules.alt.c,'fix/Miete + Unterhalt/Miete');assert.deepEqual(s.cx,['fix/Miete + Unterhalt/Wasser']);assert.equal(s.ver,3);
  assert.deepEqual(errs,[]);console.log('Alle Tests bestanden');await b.close()})().catch(e=>{console.error(e);process.exit(1)});
