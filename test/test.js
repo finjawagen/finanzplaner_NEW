@@ -109,7 +109,7 @@ await p.click('.total');await shot('accs2');await wide('accs2');
  await p.click('text=Als Diagramm');assert((await p.textContent('#app')).includes('November 2026'));await wide('dash');await p.screenshot({path:`${out}/dash.png`,fullPage:true});
  const summe=async()=>(await p.mouse.move(2,2),0)||zahl((await p.locator('#mid text').nth(1).textContent())),liste=async()=>(await p.locator('details summary .r > .n').allTextContents()).map(x=>zahl(x.split('%').pop())).reduce((a,b)=>a+b,0);
  const ges=await summe();assert.equal(ges,await liste());let teil=0;
- for(const id of ['d','dkb-tagesgeld-x','tr']){await p.click(`[data-a=acc][data-id="${id}"]`);if(await p.locator('#mid').count()){assert.equal(await summe(),await liste());teil+=await summe()}else assert((await p.textContent('#app')).includes('keine Kosten'))}
+ for(const id of ['d','dkb-tagesgeld-x','tr']){await p.click(`[data-a=only][data-id="${id}"]`);if(await p.locator('#mid').count()){assert.equal(await summe(),await liste());teil+=await summe()}else assert((await p.textContent('#app')).includes('keine Kosten'))}
  assert.equal(teil,ges,'Konten ergeben zusammen die Gesamtsumme');
  await p.click('[data-a=acc][data-id=all]');await p.locator('.donut').click({position:await p.locator('.donut').evaluate(e=>{const b=e.getBoundingClientRect();return{x:b.width*.88,y:b.height*.5}})});assert((await p.textContent('#mid')).includes('Miete'));await shot('slice');
  await p.click('[data-a=dgrp][data-g=var]');assert.equal(await p.locator('.sl[data-s^="fix/"]').count(),0);
@@ -144,7 +144,7 @@ await p.click('.total');await shot('accs2');await wide('accs2');
  await p.click('[data-a=mon][data-n="-1"]').catch(()=>{});while(!(await p.textContent('#app')).includes('Dezember 2026'))await p.click('[data-a=mon][data-n="1"]');
  await p.click('[data-a=toinc]');const inc=p.locator('#inc');assert.deepEqual((await inc.locator('details summary .r > span:first-child').allTextContents()),['Gehalt (Firma AG)','DKB AG']);
  assert((await inc.locator('.r .n').first().textContent()).includes('2.001,50'));await inc.locator('summary').first().click();assert((await inc.textContent()).includes('25.11.26'));assert(!(await inc.textContent()).includes('Urlaub'),'Umbuchung ist keine Einnahme');
- await wide('einnahmen');await shot('inc');await p.click('[data-a=acc][data-id*=tagesgeld]');assert((await inc.locator('.r .n').first().textContent()).includes('1,50'));assert.equal(await inc.locator('details').count(),1);
+ await wide('einnahmen');await shot('inc');await p.click('[data-a=only][data-id*=tagesgeld]');assert((await inc.locator('.r .n').first().textContent()).includes('1,50'));assert.equal(await inc.locator('details').count(),1);
  await p.click('text=Alle aufklappen');assert.equal(await p.locator('details:not([open])').count(),0);
  // ---- Daueraufträge am 29.
  await p.evaluate(()=>localStorage.clear());await p.reload();
@@ -192,7 +192,7 @@ await p.click('.total');await shot('accs2');await wide('accs2');
  mt=await neu0(ds(dz('29.12.26',...ME,'−800,00')));assert.equal(mt[0].c,-80000);mt=await neu0(ds(dz('29.12.26',...ME,'-1.800')));assert.equal(mt[0].c,-180000);
  // vorgemerkt: zählt als Ausgabe, wird beim nächsten Import durch die gebuchte ersetzt
  mt=await neu0(ds(r('29.12.26',...ME,'-800,00','','Vorgemerkt')));assert.equal(mt[0].cat,'fix/Miete + Unterhalt');assert.equal(mt[0].v,1);
- await p.click('nav [data-v=home]');await p.click('[data-a=see][data-s=out]');assert((await p.textContent('#out')).includes('800,00')&&(await p.textContent('#out')).includes('vorgemerkt'));await p.click('[data-a=acc][data-id^=dkb]');assert((await p.textContent('#out')).includes('Partner'),'auch im einzelnen Konto');
+ await p.click('nav [data-v=home]');await p.click('[data-a=see][data-s=out]');assert((await p.textContent('#out')).includes('800,00')&&(await p.textContent('#out')).includes('vorgemerkt'));assert.equal(await p.locator('#accSw').count(),0,'ein Konto: keine Regler');assert((await p.textContent('#out')).includes('Partner'),'auch im einzelnen Konto');
  await p.click('#out .tx:has-text("Partner")');await p.fill('#fN','Notiz');await p.click('[data-a=savetx]');
  await up(ds(r('29.12.26',...ME,'-800,00','','Vorgemerkt')));assert.equal((await st()).txs.length,2);
  await up(ds(dz('30.12.26',...ME,'-800,00')));s=await st();mt=s.txs.filter(t=>/Miete/.test(t.u)&&!t.dup);assert.equal(mt.length,1);assert(!mt[0].v&&mt[0].note==='Notiz');
@@ -245,4 +245,15 @@ await p.click('.total');await shot('accs2');await wide('accs2');
  // Ohne Daten
  await p.click('nav [data-v=home]');await p.click('#gear');await p.click('.go[data-v=data]');await p.locator('#toast').evaluate(e=>e.style.display='none');await p.click('[data-a=wipe]');await p.click('[data-a=wipe2]');for(const v of ['home','info','save','plan','dash'])await p.click(`nav [data-v=${v}]`);
  await p.evaluate(()=>localStorage.clear());await p.setViewportSize({width:390,height:844});await p.clock.setFixedTime(new Date('2026-12-20T12:00:00'));await p.reload();for(const v of ['home','save','info'])  {await p.click(`nav [data-v=${v}]`);await p.screenshot({path:`${out}/n-${v}.png`,fullPage:true})}
+ // ---- Regler: welche Konten zählen
+ await p.click('nav [data-v=home]');await p.click('[data-a=over][data-id=all]');
+ const eu=x=>Math.round(parseFloat(x.replace(/[^\d,-]/g,'').replace(',','.'))*100),aus=async()=>eu(await p.textContent('[data-a=toout] .n')),ein=async()=>eu(await p.textContent('[data-a=toinc] .n')),sw=id=>p.locator(`[data-a=accsw][data-id="${id}"]`),ids=['d','dkb-tagesgeld-x','tr'];
+ const ga=await aus(),ge=await ein();let sa=0,se=0;assert(ga>0);await wide('regler');await p.screenshot({path:`${out}/r-alle.png`});
+ for(const id of ids){await p.click(`[data-a=only][data-id="${id}"]`);assert.equal(await sw(id).getAttribute('aria-checked'),'true');assert.equal(await p.locator('[role=switch][aria-checked=true]').count(),1);sa+=await aus();se+=await ein()}
+ assert.equal(sa,ga,'Konten ergeben zusammen die Summe');assert.equal(se,ge);
+ assert((await p.textContent('h1')).includes('Trade Republic'));const trS=await aus();assert(trS>0&&trS<ga);await p.screenshot({path:`${out}/r-tr.png`});
+ await sw('tr').click();assert.equal(await sw('tr').getAttribute('aria-checked'),'true','letztes bleibt an');assert((await p.textContent('#toast')).includes('Mindestens'));await p.locator('#toast').evaluate(e=>e.style.display='none');
+ await p.click('[data-a=acc][data-id=all]');assert.equal(await aus(),ga);await sw('tr').click();assert.equal(await aus(),ga-trS);assert((await p.textContent('#accSw')).includes('2 von 3'));assert((await p.textContent('h1')).includes('Gesamt'));
+ await p.click('[data-a=mon][data-n="-1"]');assert((await p.textContent('#accSw')).includes('2 von 3'),'bleibt beim Monatswechsel');await p.click('[data-a=openall]');await p.click('[data-a=todash]');assert((await p.textContent('#accSw')).includes('2 von 3'),'gilt auch im Diagramm');await wide('regler-dash');
+ await sw('tr').click();assert((await p.textContent('#accSw')).includes('Alle Konten'));
  assert.deepEqual(errs,[]);console.log('Alle Tests bestanden');await b.close()})().catch(e=>{console.error(e);process.exit(1)});
