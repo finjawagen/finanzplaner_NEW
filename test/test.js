@@ -210,4 +210,39 @@ await p.click('.total');await shot('accs2');await wide('accs2');
  await p.click('[data-n=himmel]');await p.reload();assert.equal(await p.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(191, 221, 246)','bleibt nach Neustart');
  await up(giro([]));assert.equal(await p.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(191, 221, 246)','bleibt nach Import');
  await p.click('nav [data-v=home]');await p.click('#gear');await p.click('.go[data-v=data]');assert((await p.textContent('#app')).includes('Sicherung speichern'));
+ // ---- Frei bis Gehalt, Vergleich, Sparen, Infos
+ await p.evaluate(()=>localStorage.clear());await p.clock.setFixedTime(new Date('2026-12-15T12:00:00'));await p.reload();
+ const L3=[],mon=(d,...x)=>L3.push(dz(d,...x)),card=(d,n,b)=>L3.push(dz(d,n+'/Ort','VISA Debit',b)),abo=(d,n,b)=>L3.push(r(d,n,'Beitrag',b,'M1'));
+ for(const d of ['26.08.26','26.09.26','26.10.26','26.11.26'])mon(d,'Firma AG','Gehalt','2.000,00');
+ for(const d of ['29.08.26','29.09.26','29.10.26','30.11.26']){mon(d,'Partner','Miete + Lebensunterhalt','-800,00');mon(d,'Ich','Urlaub','-100,00')}
+ for(const[d,b] of [['05.09.26','-10,00'],['05.10.26','-10,00'],['05.11.26','-10,00'],['05.12.26','-12,00']])abo(d,'Netflix',b);
+ for(const[d,b] of [['10.09.26','-40,00'],['10.10.26','-50,00'],['10.11.26','-60,00'],['10.12.26','-80,00'],['20.09.26','-500,00'],['20.10.26','-500,00'],['20.11.26','-500,00']])card(d,'Bistro',b);
+ for(const d of ['03.09.26','18.09.26','03.10.26','07.11.26'])card(d,'Kleinkram','-1,00');
+ L3.push(dz('08.09.26','Turnhalle','x','-30,00').replace('"";"";""','"";"M2";""'),dz('08.10.26','Turnhalle','x','-30,00').replace('"";"";""','"";"M2";""'),dz('08.11.26','Turnhalle','x','-30,00').replace('"";"";""','"";"M2";""'),dz('08.12.26','Turnhalle','x','-30,00').replace('"";"";""','"";"M2";""'));
+ await up([...kopf('Girokonto','DE5','100,00'),...L3].join('\n'));
+ const zu=async(n,g,c)=>{await p.click('nav [data-v=list]');await p.click(`.tx:has-text("${n}") >> nth=0`);await p.click(`[data-a=grp][data-g=${g}]`);await p.click(`[data-c="${c}"]`)};
+ await zu('Netflix','fix','fix/Streaming');await zu('Bistro','var','var/Ausgehen');await zu('Kleinkram','var','var/Shopping');await zu('Turnhalle','var','var/Sport');await zu('-100,00','fix','fix/Sparen/Urlaub');
+ await p.click('nav [data-v=home]');let fr=await p.textContent('#free');
+ // 2000 - (800+100+12+80+30) = 978, Streaming-Schnitt 10 ist mit 12 schon erreicht; 11 Tage bis einschließlich 25.12.
+ assert(fr.includes('978,00'),fr);assert(fr.includes('für 11 Tage')&&fr.includes('88,00')||fr.includes('88,90'),fr);await wide('frei');
+ // Vergleich bis zum selben Tag: Schnitt (40+50+60)/3 = 50, die 500er kommen erst später im Monat
+ assert((await p.textContent('#cmpHome')).includes('30,00\u00a0€ mehr als sonst'));await p.click('[data-a=see][data-s=cmp]');let cv=await p.textContent('#cmp');assert(cv.includes('sonst 50,00')&&!cv.includes('Netflix')&&!cv.includes('Streaming')&&!cv.includes('Sport'),cv);await wide('vergleich');
+ await p.click('[data-a=mon][data-n="-1"]');cv=await p.textContent('#cmp');assert(cv.includes('560,00')&&cv.includes('sonst 545,00'),'vergangener Monat ganz: '+cv);
+ // Infos
+ await p.click('nav [data-v=info]');await wide('info');let qv=await p.textContent('#quote');assert(qv.includes('5 %')&&qv.includes('letzte 3 Monate'),qv);
+ let av=await p.textContent('#abos');assert(av.includes('Netflix')&&av.includes('144,00')&&av.includes('2,00\u00a0€ teurer')&&av.includes('Turnhalle')&&av.includes('360,00')&&av.includes('504,00')&&!av.includes('Bistro')&&!av.includes('Partner'),av);
+ await p.click('[data-a=noabo] >> nth=0');assert(!(await p.textContent('#abos')).includes('Turnhalle'));await p.click('[data-a=allabo]');assert((await p.textContent('#abos')).includes('Turnhalle'));
+ assert(await p.evaluate(()=>{const s=document.querySelector('#tpS');return s.scrollWidth<=s.clientWidth}),'Zeitraumwahl abgeschnitten');let tv=await p.textContent('#top');assert(tv.includes('Bistro')&&tv.includes('1.190,00')&&tv.includes('5-mal'),tv);await p.click('[data-a=tp][data-n="12"]');tv=await p.textContent('#top');assert(tv.includes('1.730,00')&&tv.includes('7-mal')&&!tv.includes('Partner'),tv);
+ // Sparziele
+ await p.click('nav [data-v=save]');await wide('sparen');await p.click('[data-a=goal][data-c="fix/Sparen/Urlaub"]');assert.equal(await p.inputValue('#gC'),'400');await p.click('[data-a=okgoal]');assert((await p.textContent('dialog')).includes('Zielbetrag'));
+ await p.fill('#gZ','1.000');await p.fill('#gM','2027-03');await p.click('[data-a=okgoal]');let gv=await p.textContent('.goal');assert(gv.includes('40 % geschafft')&&gv.includes('600,00')&&gv.includes('in 6 Monaten')&&gv.includes('Juni 2027')&&gv.includes('200,00')&&gv.includes('100,00\u00a0€ mehr als jetzt'),gv);
+ await p.click('[data-a=goal][data-c=""]');await p.fill('#gN','Hochzeit');await p.fill('#gZ','500');await p.click('[data-a=okgoal]');s=await st();assert(s.cx.includes('fix/Sparen/Hochzeit'));assert.equal(s.goals.length,2);
+ // neue Sparbuchung zählt zum Ziel
+ await up([...kopf('Girokonto','DE5','100,00'),...L3,dz('29.12.26','Ich','Urlaub','-100,00')].join('\n'));await p.click('nav [data-v=save]');assert((await p.textContent('.goal')).includes('500,00'));
+ await p.click('.goal >> nth=1 >> [data-a=goal]');await p.click('[data-a=delgoal]');assert.equal((await st()).goals.length,1);
+ // Leiste: keine Beschriftung ragt heraus oder überlappt
+ for(const w of [360,375,390]){await p.setViewportSize({width:w,height:700});assert(await p.evaluate(()=>{const r=[...document.querySelectorAll('nav button')].map(b=>{const x=document.createRange();x.selectNodeContents(b);return x.getBoundingClientRect()});return r.every((x,i)=>!i||x.left>=r[i-1].right+1)&&r[r.length-1].right<=innerWidth}),'Leiste '+w)}
+ // Ohne Daten
+ await p.click('nav [data-v=home]');await p.click('#gear');await p.click('.go[data-v=data]');await p.locator('#toast').evaluate(e=>e.style.display='none');await p.click('[data-a=wipe]');await p.click('[data-a=wipe2]');for(const v of ['home','info','save','plan','dash'])await p.click(`nav [data-v=${v}]`);
+ await p.evaluate(()=>localStorage.clear());await p.setViewportSize({width:390,height:844});await p.clock.setFixedTime(new Date('2026-12-20T12:00:00'));await p.reload();for(const v of ['home','save','info'])  {await p.click(`nav [data-v=${v}]`);await p.screenshot({path:`${out}/n-${v}.png`,fullPage:true})}
  assert.deepEqual(errs,[]);console.log('Alle Tests bestanden');await b.close()})().catch(e=>{console.error(e);process.exit(1)});
