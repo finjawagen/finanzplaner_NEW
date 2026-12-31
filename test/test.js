@@ -256,4 +256,15 @@ await p.click('.total');await shot('accs2');await wide('accs2');
  await p.click('[data-a=acc][data-id=all]');assert.equal(await aus(),ga);await sw('tr').click();assert.equal(await aus(),ga-trS);assert((await p.textContent('#accSw')).includes('2 von 3'));assert((await p.textContent('h1')).includes('Gesamt'));
  await p.click('[data-a=mon][data-n="-1"]');assert((await p.textContent('#accSw')).includes('2 von 3'),'bleibt beim Monatswechsel');await p.click('[data-a=openall]');await p.click('[data-a=todash]');assert((await p.textContent('#accSw')).includes('2 von 3'),'gilt auch im Diagramm');await wide('regler-dash');
  await sw('tr').click();assert((await p.textContent('#accSw')).includes('Alle Konten'));
+ // ---- Einstellbare Gesamtübersicht auf der Startseite
+ await p.click('nav [data-v=home]');const oa=async()=>eu(await p.textContent('#ov [data-s=out] .n')),ob=async()=>eu(await p.textContent('#ovB')),tot=async()=>eu(await p.textContent('.total .n')),frei=await p.textContent('#free b');
+ const o1=await oa(),b1=await ob();assert.equal(b1,await tot());await p.screenshot({path:`${out}/o-zu.png`});await p.click('#ov summary');let so1=0,sb1=0;
+ for(const id of ids){await p.click(`#ov [data-a=only][data-id="${id}"]`);so1+=await oa();sb1+=await ob()}
+ assert.equal(so1,o1);assert.equal(sb1,b1);assert.equal(await tot(),b1,'Gesamtsumme oben bleibt');assert.equal(await p.textContent('#free b'),frei);
+ assert.equal(await oa(),trS);await wide('ov');await p.screenshot({path:`${out}/o-tr.png`});
+ await sw('tr').click();assert.equal(await sw('tr').getAttribute('aria-checked'),'true');
+ await p.click('#ov [data-a=see][data-s=out]');assert((await p.textContent('h1')).includes('Trade Republic'),'Auswahl wird mitgenommen');assert.equal(await aus(),trS);await p.click('[data-a=acc][data-id=all]');await p.click('nav [data-v=home]');assert.equal(await oa(),trS,'Startseite behält ihre Einstellung');
+ await p.click('[data-a=over][data-id=all]');assert.equal(await aus(),ga,'Knopf zeigt alle');await p.click('nav [data-v=home]');
+ s=await st();assert.deepEqual(s.hoff,['d','dkb-tagesgeld-x']);await p.reload();assert.equal(await oa(),trS,'bleibt nach Neustart');
+ await p.click('#ov summary');await sw('d').click();await sw('dkb-tagesgeld-x').click();assert.equal(await oa(),ga);assert.deepEqual((await st()).hoff,[]);
  assert.deepEqual(errs,[]);console.log('Alle Tests bestanden');await b.close()})().catch(e=>{console.error(e);process.exit(1)});

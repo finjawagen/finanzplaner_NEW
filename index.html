@@ -192,7 +192,7 @@ const catName=c=>!c?'Noch nicht zugeordnet':c==='income'?'Einnahme':c==='transfe
 
 /* ---------- Zustand ---------- */
 let S,U={v:'home',acc:'all',p:null,skip:[],sheet:null,op:{},parts:[]},undo=null,storeOk=true,dl=null;
-const fresh=()=>({accs:{},txs:[],rules:{},ask:Object.fromEntries(ASK.map(k=>[k,true])),so:{},sob:{},sal:{},cx:[],goals:[],noabo:{},budgets:{},demo:false,ver:3});
+const fresh=()=>({accs:{},txs:[],rules:{},ask:Object.fromEntries(ASK.map(k=>[k,true])),so:{},sob:{},sal:{},cx:[],goals:[],noabo:{},hoff:[],budgets:{},demo:false,ver:3});
 /* Gespeicherte Daten älterer Versionen übernehmen */
 const RENT=t=>t.c<0&&/miete|unterhalt/i.test(t.p+' '+t.u),BOTH=t=>t.c<0&&/miete/i.test(t.p+' '+t.u)&&/unterhalt/i.test(t.p+' '+t.u);
 function load(o){
@@ -394,8 +394,11 @@ const upload=()=>`<button class="up" data-a="csv"><svg viewBox="0 0 24 24" aria-
 const firstP=()=>S.txs.length?pOf(S.txs.reduce((m,t)=>t.d<m?t.d:m,'9999-12-31')):pOf(today());
 const months=()=>{const l=[];for(let p=pOf(today()),a=firstP();p>=a;p=shift(p,-1))l.push(p);return l};
 const mrows=l=>{const x=l.map(p=>[p,sums(p)]),m=Math.max(1,...x.flatMap(([,s])=>[s.inc,s.out]));return x.map(([p,s])=>`<button class="mo" data-a="mopen" data-p="${p}"><span class="r"><b>${pName(p)}${p===pOf(today())?' (läuft)':''}</b><b class="n">${s.inc-s.out>0?'+':''}${eur(s.inc-s.out)}</b></span><span class="bar"><i class="g" style="width:${pct(s.inc,m)}%"></i></span><span class="bar"><i class="f" style="width:${pct(s.fix,m)}%"></i><i class="v" style="width:${pct(s.var,m)}%"></i><i class="o" style="width:${pct(s.open,m)}%"></i></span><small class="n" style="white-space:normal">Einnahmen ${eur(s.inc)}, Ausgaben ${eur(s.out)}</small></button>`).join('')};
-const accSeg=()=>{const l=accs(),on=l.filter(a=>inAcc(a.id,U.acc)).length;if(l.length<2)return'';
-  return`<div id="accSw" role="group" aria-label="Einbezogene Konten"><div class="r" style="min-height:44px"><span class="s" role="status">${on===l.length?'Alle Konten einbezogen':`${on} von ${l.length} Konten einbezogen`}</span>${on<l.length?'<button class="link" data-a="acc" data-id="all">Alle einbeziehen</button>':''}</div>${l.map(a=>{const x=inAcc(a.id,U.acc);return`<div class="accrow"><button role="switch" aria-checked="${x}" data-a="accsw" data-id="${esc(a.id)}"><em aria-hidden="true"></em><span>${sq(a.id)} ${esc(a.name)}</span></button>${x&&on===1?'':`<button class="link" data-a="only" data-id="${esc(a.id)}" aria-label="Nur ${esc(a.name)} anzeigen">Nur dieses</button>`}</div>`}).join('')}</div>`};
+const selOf=n=>n.length===accs().length||!n.length?'all':n.length===1?n[0]:n;
+const homeSel=()=>selOf(accs().map(a=>a.id).filter(i=>!S.hoff.includes(i)));
+const curSel=()=>U.v==='home'?homeSel():U.acc;
+const accSeg=()=>{const sel=curSel(),l=accs(),on=l.filter(a=>inAcc(a.id,sel)).length;if(l.length<2)return'';
+  return`<div id="accSw" role="group" aria-label="Einbezogene Konten"><div class="r" style="min-height:44px"><span class="s" role="status">${on===l.length?'Alle Konten einbezogen':`${on} von ${l.length} Konten einbezogen`}</span>${on<l.length?'<button class="link" data-a="acc" data-id="all">Alle einbeziehen</button>':''}</div>${l.map(a=>{const x=inAcc(a.id,sel);return`<div class="accrow"><button role="switch" aria-checked="${x}" data-a="accsw" data-id="${esc(a.id)}"><em aria-hidden="true"></em><span>${sq(a.id)} ${esc(a.name)}</span></button>${x&&on===1?'':`<button class="link" data-a="only" data-id="${esc(a.id)}" aria-label="Nur ${esc(a.name)} anzeigen">Nur dieses</button>`}</div>`}).join('')}</div>`};
 const catKeys=(s,g)=>Object.keys(CATS[g]).map(c=>g+'/'+c).filter(k=>s.tx[k]).sort((a,b)=>s.cat[b]-s.cat[a]);
 const share=(v,t)=>t>0&&v>0?(v/t<.01?'unter 1':Math.round(v/t*100))+' %':'';
 const box=(k,name,v,bar,dot,pc,body)=>`<details data-k="${esc(k)}" ${U.op[k]?'open':''}><summary><div class="r"><span style="font-weight:600;display:flex;align-items:center;gap:8px">${dot||''}${esc(name)}</span><span class="n">${pc?`<small>${pc}</small> &nbsp;`:''}${eur(v)}</span></div>${bar?`<div class="bar" style="margin-top:6px">${bar}</div>`:''}</summary><div>${body}</div></details>`;
@@ -451,7 +454,7 @@ function cmpCard(p,acc){
 function freeCard(f){
   const x=f.free,end=dmy(add(pEnd(pOf(today())),1)),ld=lastDay();
   if(!S.txs.length||!x.inc)return'';
-  return`<section class="card" id="free"><span>Noch frei bis zum Gehalt</span><b class="n" style="display:block;font-size:clamp(34px,11vw,46px);line-height:1.15">${eur(Math.max(0,x.v))}</b><p>${x.v<0?`Du liegst <b>${eur(-x.v)}</b> über dem, was bis zum Gehalt reicht.`:`Das sind <b>${eur(Math.floor(x.v/x.days))}</b> pro Tag für ${x.days} ${x.days===1?'Tag':'Tage'}, bis etwa ${end}.`}</p>
+  return`<section class="card" id="free"><span>Noch frei bis zum Gehalt${accs().length>1?' (alle Konten)':''}</span><b class="n" style="display:block;font-size:clamp(34px,11vw,46px);line-height:1.15">${eur(Math.max(0,x.v))}</b><p>${x.v<0?`Du liegst <b>${eur(-x.v)}</b> über dem, was bis zum Gehalt reicht.`:`Das sind <b>${eur(Math.floor(x.v/x.days))}</b> pro Tag für ${x.days} ${x.days===1?'Tag':'Tage'}, bis etwa ${end}.`}</p>
   <details data-k="free|x" ${U.op['free|x']?'open':''} style="margin-top:8px"><summary><span style="font-weight:600;text-decoration:underline">So wird gerechnet</span></summary><div><div class="r"><span>${x.da?'Einnahmen':'Erwartete Einnahmen'}</span><span class="n">${eur(x.inc)}</span></div><div class="r"><span>Schon ausgegeben</span><span class="n">${eur(-f.now.out)}</span></div><div class="r"><span>Feste Kosten, die noch kommen</span><span class="n">${eur(-x.later)}</span></div><p class="s" style="margin-top:6px">Die festen Kosten kommen aus deinen Budgets und Daueraufträgen. Stand: letzte Buchung vom ${dmy(ld)}.</p></div></details></section>`}
 /* Sparziele: g.c war am Tag g.d gespart, spätere Buchungen der Kategorie kommen dazu */
 const goalHave=g=>live().reduce((n,t)=>t.cat===g.cat&&t.d>g.d?n-t.c:n,g.c);
@@ -487,16 +490,16 @@ const split=s=>{const m=Math.max(1,s.fix+s.var+s.open);return`<div class="bar" s
 /* ---------- Ansichten ---------- */
 const V={
 home(){
-  const f=forecast(pOf(today())),n=pend().length,tot=accs().reduce((s,a)=>s+bal(a),0),p=pOf(today()),est=accs().some(a=>!a.anchor),cm=(compare(p,'all')?.rows||[]).filter(x=>Math.abs(x.df)>=1000).slice(0,3);
+  const f=forecast(pOf(today())),n=pend().length,tot=accs().reduce((s,a)=>s+bal(a),0),p=pOf(today()),sel=homeSel(),hs=sums(p,sel),est=accs().some(a=>!a.anchor),cm=(compare(p,'all')?.rows||[]).filter(x=>Math.abs(x.df)>=1000).slice(0,3);
   return`<div class="r top"><h1>Mein Finanzplaner</h1><button class="ic" id="gear" data-a="go" data-v="set" aria-label="Einstellungen"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.8 1.17V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-2.9-1.08l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 3.090 14H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.180-2.900l-.06-.06a2 2 0 1 1 2.830-2.830l.06.06A1.65 1.65 0 0 0 10 3.090V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 2.900 1.180l.06-.06a2 2 0 1 1 2.830 2.830l-.06.06A1.65 1.65 0 0 0 20.910 10H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.510 1z"/></svg></button></div>
   <button class="total" data-a="go" data-v="accs"><span>Alle Konten zusammen</span><b class="n">${eur(tot)}</b><small>${est?'Schätzung, ein Kontostand fehlt noch. ':''}Tippen für die Aufteilung</small></button>
   <div class="two"><button class="btn" style="background:#fff" data-a="go" data-v="accs">Pro Konto</button><button class="btn" style="background:#fff" data-a="over" data-id="all">Gesamtübersicht</button></div>
+  <section class="card" id="ov"><h2 style="margin:0">Gesamtübersicht</h2><small>${pName(p)}, seit ${dmy(pStart(p))}${SAL[shift(p,-1)]?', gestartet mit dem Gehalt':''}</small>${accs().length>1?`<details data-k="ov|x" ${U.op['ov|x']?'open':''} style="margin-top:6px"><summary><span>${sel==='all'?'Alle Konten':accs().filter(a=>inAcc(a.id,sel)).map(a=>sq(a.id)+' '+esc(a.name)).join(', ')}<br><span style="font-weight:600;text-decoration:underline">Konten einstellen</span></span></summary><div>${accSeg()}</div></details>`:''}<div class="r" style="min-height:44px"><span>Kontostand</span><b class="n" id="ovB">${eur(accs().reduce((n,a)=>inAcc(a.id,sel)?n+bal(a):n,0))}</b></div><button class="r" style="width:100%;min-height:44px" data-a="see" data-s="inc" data-h="1"><span>Einnahmen <span aria-hidden="true">›</span></span><b class="n">${eur(hs.inc)}</b></button><button class="r" style="width:100%;min-height:44px" data-a="see" data-s="out" data-h="1"><span>Ausgaben <span aria-hidden="true">›</span></span><b class="n">${eur(hs.out)}</b></button>${soRow(hs)}${split(hs)}<button class="btn" style="width:100%;margin-top:10px" data-a="mopen" data-h="1" data-p="${p}">Einnahmen und Kosten ansehen</button></section>
   ${freeCard(f)}
   ${upload()}
   ${soNote()}${toCheck()?`<button class="note" style="background:#fff" data-a="go" data-v="dups"><b>${toCheck()} mögliche ${toCheck()===1?'Doppelung':'Doppelungen'}</b><br><small>Tippen und kurz ansehen</small></button>`:''}
   ${n?`<button class="btn main" data-a="go" data-v="swipe">${n} neue ${n===1?'Buchung':'Buchungen'} zuordnen</button>`:''}
   ${S.txs.length&&!usual?'<p class="note">Noch kein Gehalt erkannt, der Monat startet deshalb am 29. Öffne deine Gehaltsbuchung und setze den Haken „Das ist mein Gehalt“.</p>':''}
-  <section class="card"><h2 style="margin:0">${pName(p)}</h2><small>seit ${dmy(pStart(p))}${SAL[shift(p,-1)]?', gestartet mit dem Gehalt':''}</small><button class="r" style="width:100%;min-height:44px" data-a="see" data-s="inc"><span>Einnahmen <span aria-hidden="true">›</span></span><b class="n">${eur(f.now.inc)}</b></button><button class="r" style="width:100%;min-height:44px" data-a="see" data-s="out"><span>Ausgaben <span aria-hidden="true">›</span></span><b class="n">${eur(f.now.out)}</b></button>${soRow(f.now)}${split(f.now)}<button class="btn" style="width:100%;margin-top:10px" data-a="mopen" data-p="${p}">Einnahmen und Kosten ansehen</button></section>
   ${cm.length?`<section class="card" id="cmpHome"><div class="r"><h2 style="margin:0">Auffällig diesen Monat</h2><button class="link" data-a="see" data-s="cmp">Vergleich</button></div>${cm.map(x=>`<div class="r" style="padding:6px 0"><span>${esc(catName(x.k))}</span><span style="text-align:right">${x.df>0?'↑':'↓'} ${cmpText(x)}</span></div>`).join('')}</section>`:''}
   ${months().length>1?`<section class="card"><div class="r"><h2 style="margin:0">Vergangene Monate</h2><button class="link" data-a="go" data-v="hist">Alle</button></div>${mrows(months().slice(1,4))}</section>`:''}
   <section class="card"><div class="r"><h2>Letzte Buchungen</h2><button class="link" data-a="go" data-v="list">Alle</button></div>${list([...live()].sort(byDate).slice(0,6),'Noch keine Buchungen. Importiere deinen ersten Kontoauszug.')}</section>${legend()}
@@ -662,12 +665,12 @@ addEventListener('keydown',e=>{if(U.v!=='swipe'||dlg.open||/INPUT/.test(e.target
 /* ---------- Aktionen ---------- */
 const A={
   go(b){U.v=b.v;if(b.v==='list')U.more=80;if(b.v==='dash'){U.acc='all';U.sel=null;U.p=pOf(today());if(!sums(U.p).out&&U.p>firstP())U.p=shift(U.p,-1)}render(true)},over(b){const same=U.v==='over';if(!same)U.p=pOf(today());U.v='over';U.back=b.id==='all'?'home':'accs';U.acc=b.id;U.op={};render(!same)},
-  acc(b){U.acc=b.id;U.sel=null;render()},only(b){A.acc(b);$(`[data-a=accsw][data-id="${CSS.escape(b.id)}"]`)?.focus({preventScroll:true})},
-  accsw(b){const l=accs().map(a=>a.id),n=l.filter(i=>i===b.id?!inAcc(i,U.acc):inAcc(i,U.acc));
+  acc(b){const x=b.id;if(U.v==='home'){S.hoff=accs().map(a=>a.id).filter(i=>!inAcc(i,x));save()}else{U.acc=x;U.sel=null}render()},only(b){A.acc(b);$(`[data-a=accsw][data-id="${CSS.escape(b.id)}"]`)?.focus({preventScroll:true})},
+  accsw(b){const l=accs().map(a=>a.id),c=curSel(),n=l.filter(i=>i===b.id?!inAcc(i,c):inAcc(i,c));
     if(!n.length)return toast('Mindestens ein Konto muss an bleiben');
-    A.acc({id:n.length===l.length?'all':n.length===1?n[0]:n});$(`[data-a=accsw][data-id="${CSS.escape(b.id)}"]`)?.focus({preventScroll:true})},dgrp(b){U.dg=b.g;U.sel=null;render()},todash(){U.v='dash';U.dg='all';U.sel=null;render(true)},
+    A.acc({id:selOf(n)});$(`[data-a=accsw][data-id="${CSS.escape(b.id)}"]`)?.focus({preventScroll:true})},dgrp(b){U.dg=b.g;U.sel=null;render()},todash(){U.v='dash';U.dg='all';U.sel=null;render(true)},
   slice(b){U.sel=U.sel===b.s?null:b.s;render()},openall(b){const s=sums(U.p,U.acc);U.op={};if(b.n){for(const k in s.tx)U.op[k]=1;for(const t of s.itx)U.op['inc|'+t.k]=1;U.op['so|x']=U.op['out|x']=U.op['ex|x']=1}render()},
-  mopen(b){U.back=U.v;U.v='over';U.acc='all';U.op={};U.p=b.p;render(true)},
+  mopen(b){U.acc=b.h?homeSel():'all';U.back=U.v;U.v='over';U.op={};U.p=b.p;render(true)},
   mon(b){U.p=shift(U.p,+b.n);render()},edit(b){openTx(b.id)},dir(b){fly(b.d)},close(){dlg.close()},cat(b){commit(b.c)},savetx(){commit()},grp(b){Object.assign(U.sheet,{g:b.g,add:false,par:'',err:''});sheet()},
   own(){const t=S.txs.find(x=>x.id===$('.sw.t').dataset.id);U.sheet={k:'tx',id:t.id,title:title(t),note:t.note||'',ask:!!S.ask[t.k],so:isSO(t),sal:isSal(t)};commit('transfer')},
   addcat(b){Object.assign(U.sheet,{add:true,par:b.c,err:''});sheet();$('#fC').focus()},
@@ -705,7 +708,7 @@ const A={
   delgoal(){undo=JSON.stringify(S);S.goals.splice(U.sheet.i,1);save();U.sheet=null;dlg.close();render();toast('Ziel gelöscht, deine Buchungen bleiben',true)},
   by(b){U.by=b.n;render()},
   toout(){U.op['out|x']=1;render();$('#out').scrollIntoView({block:'start'})},
-  see(b){A.mopen({p:pOf(today())});b.s==='inc'?A.toinc():b.s==='cmp'?$('#cmp').scrollIntoView({block:'start'}):A.toout()},
+  see(b){A.mopen({p:pOf(today()),h:b.h});b.s==='inc'?A.toinc():b.s==='cmp'?$('#cmp').scrollIntoView({block:'start'}):A.toout()},
   sobud(b){openTx(b.id);U.sheet.bud=true;sheet()},
   sook(b){undo=JSON.stringify(S);for(const t of newSO())if(t.cat&&(!b.id||t.id===b.id))S.sob[soKey(t)]=1;save();render();toast('In die Budgets übernommen',true)},
   toinc(){$('#inc').scrollIntoView({block:'start'})},
