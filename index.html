@@ -341,7 +341,7 @@ function importText(texts){
   let neu=0,dup=0,skip=0,auto=0;const have=new Set(S.txs.map(t=>t.id));
   for(const o of ok){const old=S.accs[o.acc.id];
     const an=o.acc.anchor&&(!old?.anchor||o.acc.anchor.d>=old.anchor.d)?o.acc.anchor:old?.anchor;
-    S.accs[o.acc.id]={...o.acc,...old,anchor:an};
+    S.accs[o.acc.id]={...o.acc,...old,anchor:an,up:Date.now()};
     const r=addFile(o,have);neu+=r.neu;dup+=r.dup;
     skip+=o.skipped}
   auto=classify();U.p=S.txs.length?pOf(S.txs.reduce((m,t)=>t.d>m?t.d:m,'')):U.p;U.skip=[];U.acc='all';
@@ -390,6 +390,13 @@ const byDate=(a,b)=>a.d<b.d?1:-1;
 const pct=(a,b)=>b>0?Math.max(0,Math.min(100,a/b*100)):0;
 const month=()=>`<div class="r"><button class="ic" data-a="mon" data-n="-1" aria-label="Voriger Monat" ${U.p<=firstP()?'disabled':''}>‹</button><div style="text-align:center"><b>${pName(U.p)}</b><br><small>${dmy(pStart(U.p))} bis ${dmy(pEnd(U.p))}${SAL[shift(U.p,-1)]?'<br>gestartet mit dem Gehalt':''}</small></div><button class="ic" data-a="mon" data-n="1" aria-label="Nächster Monat" ${U.p>=pOf(today())?'disabled':''}>›</button></div>`;
 const legend=()=>`<p class="s" style="display:flex;flex-wrap:wrap;gap:6px 14px">${accs().map(a=>`<span>${sq(a.id)} ${esc(a.name)}</span>`).join('')}<span><i class="so"></i> Dauerauftrag</span></p>`;
+/* Wann zuletzt ein Kontoauszug hochgeladen wurde */
+const whenUp=ms=>{const d=new Date(ms),t=iso(d.getFullYear(),d.getMonth()+1,d.getDate()),n=num(today())-num(t),h=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+  return n===0?`heute um ${h} Uhr`:n===1?`gestern um ${h} Uhr`:`am ${dmy(t)}${n>1?` (vor ${n} Tagen)`:''}`};
+function updBox(){
+  const l=accs();if(!l.length||S.demo)return'';
+  const mx=Math.max(0,...l.map(a=>+a.up||0)),last=id=>live().reduce((m,t)=>t.a===id&&t.d>m?t.d:m,'');
+  return`<details class="card" id="upd" data-k="up|x" ${U.op['up|x']?'open':''} style="padding-block:6px;border:0"><summary><span><small>Zuletzt aktualisiert</small><br><b>${mx?whenUp(mx):'noch nicht gemerkt'}</b><br><small style="text-decoration:underline">Pro Konto ansehen</small></span></summary><div>${l.map(a=>{const d=last(a.id);return`<div style="padding:8px 0;border-top:1px solid var(--line)">${sq(a.id)} <b>${esc(a.name)}</b><br><small>${a.up?`Hochgeladen ${whenUp(+a.up)}`:'Datum wird ab dem nächsten Hochladen gemerkt'}${d?`<br>Letzte Buchung vom ${dmy(d)}`:''}</small></div>`}).join('')}</div></details>`}
 const upload=()=>`<button class="up" data-a="csv"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 20h16"/></svg><b>Kontoauszüge hochladen</b><small>CSV von DKB und Trade Republic, auch mehrere auf einmal</small></button>`;
 const firstP=()=>S.txs.length?pOf(S.txs.reduce((m,t)=>t.d<m?t.d:m,'9999-12-31')):pOf(today());
 const months=()=>{const l=[];for(let p=pOf(today()),a=firstP();p>=a;p=shift(p,-1))l.push(p);return l};
@@ -494,6 +501,7 @@ home(){
   return`<div class="r top"><h1>Mein Finanzplaner</h1><button class="ic" id="gear" data-a="go" data-v="set" aria-label="Einstellungen"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.8 1.17V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-2.9-1.08l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 3.090 14H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.180-2.900l-.06-.06a2 2 0 1 1 2.830-2.830l.06.06A1.65 1.65 0 0 0 10 3.090V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 2.900 1.180l.06-.06a2 2 0 1 1 2.830 2.830l-.06.06A1.65 1.65 0 0 0 20.910 10H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.510 1z"/></svg></button></div>
   <button class="total" data-a="go" data-v="accs"><span>Alle Konten zusammen</span><b class="n">${eur(tot)}</b><small>${est?'Schätzung, ein Kontostand fehlt noch. ':''}Tippen für die Aufteilung</small></button>
   <div class="two"><button class="btn" style="background:#fff" data-a="go" data-v="accs">Pro Konto</button><button class="btn" style="background:#fff" data-a="over" data-id="all">Gesamtübersicht</button></div>
+  ${updBox()}
   <section class="card" id="ov"><h2 style="margin:0">Gesamtübersicht</h2><small>${pName(p)}, seit ${dmy(pStart(p))}${SAL[shift(p,-1)]?', gestartet mit dem Gehalt':''}</small>${accs().length>1?`<details data-k="ov|x" ${U.op['ov|x']?'open':''} style="margin-top:6px"><summary><span>${sel==='all'?'Alle Konten':accs().filter(a=>inAcc(a.id,sel)).map(a=>sq(a.id)+' '+esc(a.name)).join(', ')}<br><span style="font-weight:600;text-decoration:underline">Konten einstellen</span></span></summary><div>${accSeg()}</div></details>`:''}<div class="r" style="min-height:44px"><span>Kontostand</span><b class="n" id="ovB">${eur(accs().reduce((n,a)=>inAcc(a.id,sel)?n+bal(a):n,0))}</b></div><button class="r" style="width:100%;min-height:44px" data-a="see" data-s="inc" data-h="1"><span>Einnahmen <span aria-hidden="true">›</span></span><b class="n">${eur(hs.inc)}</b></button><button class="r" style="width:100%;min-height:44px" data-a="see" data-s="out" data-h="1"><span>Ausgaben <span aria-hidden="true">›</span></span><b class="n">${eur(hs.out)}</b></button>${soRow(hs)}${split(hs)}<button class="btn" style="width:100%;margin-top:10px" data-a="mopen" data-h="1" data-p="${p}">Einnahmen und Kosten ansehen</button></section>
   ${freeCard(f)}
   ${upload()}

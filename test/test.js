@@ -267,4 +267,13 @@ await p.click('.total');await shot('accs2');await wide('accs2');
  await p.click('[data-a=over][data-id=all]');assert.equal(await aus(),ga,'Knopf zeigt alle');await p.click('nav [data-v=home]');
  s=await st();assert.deepEqual(s.hoff,['d','dkb-tagesgeld-x']);await p.reload();assert.equal(await oa(),trS,'bleibt nach Neustart');
  await p.click('#ov summary');await sw('d').click();await sw('dkb-tagesgeld-x').click();assert.equal(await oa(),ga);assert.deepEqual((await st()).hoff,[]);
+ // ---- Letzte Aktualisierung
+ assert.equal(await p.locator('#upd').count(),0,'Beispieldaten ohne Datum');
+ const zeit=async z=>{await p.clock.setFixedTime(new Date(z+'+01:00'));await p.reload()},upT=()=>p.textContent('#upd summary');
+ await zeit('2026-12-20T09:05:00');await up(giro([]));await p.click('nav [data-v=home]');assert((await upT()).includes('heute um 09:05 Uhr'),await upT());
+ await zeit('2026-12-21T08:00:00');assert((await upT()).includes('gestern um 09:05 Uhr'));
+ await zeit('2026-12-30T08:00:00');assert((await upT()).includes('am 20.12.26 (vor 10 Tagen)'),await upT());
+ await up(giro([]));await p.click('nav [data-v=home]');assert((await upT()).includes('heute um 08:00 Uhr'),'auch ohne neue Buchungen');
+ await p.click('#upd summary');assert((await p.textContent('#upd')).includes('Letzte Buchung vom'));await wide('upd');await p.screenshot({path:`${out}/upd.png`});
+ await p.evaluate(()=>{const k='finanzplaner.v1',s=JSON.parse(localStorage[k]);for(const a of Object.values(s.accs))delete a.up;localStorage[k]=JSON.stringify(s)});await p.reload();assert((await upT()).includes('noch nicht gemerkt'),'alte Daten');
  assert.deepEqual(errs,[]);console.log('Alle Tests bestanden');await b.close()})().catch(e=>{console.error(e);process.exit(1)});
