@@ -179,12 +179,14 @@ try{paint(localStorage.getItem(TKEY))}catch(e){paint()}
    Eigener Speicherplatz, damit Import, Sicherung und Löschen die Sperre nicht berühren.
    Gespeichert wird nur ein Prüfwert der PIN, nie die PIN selbst. Die Sperre schützt vor
    neugierigen Blicken, sie verschlüsselt die Daten nicht zusätzlich. */
-const LKEY='finanzplaner.sperre',PINLEN=6,MAXWAIT=9e5;
+const LKEY='finanzplaner.sperre',PINLEN=4,MAXWAIT=9e5;
 let L=null,locked=false,hidAt=0,picking=false,canFace=false,P=null,ptick;
 try{const o=JSON.parse(localStorage.getItem(LKEY));if(o?.hash&&o.salt){L=o;locked=true}}catch(e){}
 const saveL=()=>{try{L?localStorage.setItem(LKEY,JSON.stringify(L)):localStorage.removeItem(LKEY);return true}catch(e){return false}};
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))),unb=x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0)),rnd=n=>crypto.getRandomValues(new Uint8Array(n));
 async function pinHash(pin,salt,it){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveBits']);return b64(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:unb(salt),iterations:it},k,256))}
+// Früher festgelegte PINs haben 6 Ziffern und gelten weiter, bis sie geändert werden
+const pinLen=()=>P&&(P.m==='open'||P.m==='check')?L?.len||6:PINLEN;
 const waitMs=()=>L?.until?Math.max(0,Math.min(MAXWAIT,L.until-Date.now())):0;
 /* Wiederherstellungscode: wird einmal gezeigt und vorab per E-Mail verschickt, hier bleibt nur ein Prüfwert */
 const ABC='23456789ABCDEFGHJKMNPQRSTUVWXYZ',cleanCode=x=>String(x||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
@@ -207,9 +209,9 @@ function drawPad(){
   if(P.m==='lost'){e.innerHTML=`<div class="pad" role="dialog" aria-label="PIN vergessen"><h1>PIN vergessen?</h1><p>${L.rec?`Gib den Wiederherstellungscode ein, den du an ${esc(maskMail(L.rec.mail))} geschickt hast. Danach legst du eine neue PIN fest.`:L.cred?'Entsperre die App mit Face ID. Danach kannst du in den Einstellungen unter „PIN ändern“ eine neue PIN festlegen.':'Die PIN lässt sich nicht wiederherstellen. Du kannst die App nur leeren und danach deine Sicherung oder deine Kontoauszüge neu einspielen.'}</p>${L.rec&&!P.sure?'<button class="btn main" style="width:100%" data-a="code">Code aus E-Mail eingeben</button>':''}${P.sure?'<p role="alert"><b>Wirklich alle Buchungen, Kategorien und Budgets auf diesem Gerät löschen? Das lässt sich nicht rückgängig machen.</b></p><button class="btn main" style="width:100%" data-a="lostwipe">Ja, alles löschen</button>':`<button class="btn" style="width:100%;background:#fff" data-a="lostsure">Alle Daten löschen und Sperre entfernen</button>`}<button class="link" data-a="lostback">Zurück</button></div>`;return}
   if(P.m==='code'){const t=Math.ceil(w/1000);e.innerHTML=`<div class="pad" role="dialog" aria-label="Wiederherstellungscode"><h1>Code aus deiner E-Mail</h1><p>Suche im Postfach ${esc(maskMail(L.rec.mail))} nach „Wiederherstellungscode Finanzplaner“.</p><input type="text" id="rcI" aria-label="Wiederherstellungscode" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="40" value="${esc(P.code||'')}" ${w?'disabled':''} style="text-align:center;letter-spacing:1px;width:100%"><p role="alert" style="font-weight:600;color:var(--fix)">${w?`Zu viele Versuche. Bitte warte ${t>=60?Math.ceil(t/60)+' Min.':t+' Sek.'}`:esc(P.err||'')}</p><button class="btn main" style="width:100%" data-a="codeok" ${w?'disabled':''}>Weiter</button><button class="link" data-a="lostback">Zurück</button></div>`;
     if(w)ptick=setInterval(drawPad,1000);return}
-  const T={open:'Mein Finanzplaner',check:'PIN eingeben',new:'Neue PIN festlegen',again:'PIN wiederholen'}[P.m],I={open:'Gib deine PIN ein',check:'Bitte bestätige zuerst deine aktuelle PIN',new:`Wähle ${PINLEN} Ziffern`,again:'Gib dieselbe PIN noch einmal ein'}[P.m];
+  const T={open:'Mein Finanzplaner',check:'PIN eingeben',new:'Neue PIN festlegen',again:'PIN wiederholen'}[P.m],I={open:'Gib deine PIN ein',check:'Bitte bestätige zuerst deine aktuelle PIN',new:`Wähle ${pinLen()} Ziffern`,again:'Gib dieselbe PIN noch einmal ein'}[P.m];
   const t=Math.ceil(w/1000),msg=w?`Zu viele Versuche. Bitte warte ${t>=60?Math.ceil(t/60)+' Min.':t+' Sek.'}`:P.err||I,d=w||P.busy?'disabled':'';
-  e.innerHTML=`<div class="pad" role="dialog" aria-label="${T}"><h1>${T}</h1><p role="status"${w||P.err?' style="font-weight:600;color:var(--fix)"':''}>${msg}</p><div class="dots" role="img" aria-label="${P.v.length} von ${PINLEN} Ziffern eingegeben">${Array.from({length:PINLEN},(_,i)=>`<i class="${i<P.v.length?'on':''}"></i>`).join('')}</div>
+  e.innerHTML=`<div class="pad" role="dialog" aria-label="${T}"><h1>${T}</h1><p role="status"${w||P.err?' style="font-weight:600;color:var(--fix)"':''}>${msg}</p><div class="dots" role="img" aria-label="${P.v.length} von ${pinLen()} Ziffern eingegeben">${Array.from({length:pinLen()},(_,i)=>`<i class="${i<P.v.length?'on':''}"></i>`).join('')}</div>
   <div class="keys">${[1,2,3,4,5,6,7,8,9].map(n=>`<button data-a="pk" data-n="${n}" ${d}>${n}</button>`).join('')}${face?'<button class="pl" data-a="face">Face ID</button>':'<span></span>'}<button data-a="pk" data-n="0" ${d}>0</button><button class="pl" data-a="pb" aria-label="Letzte Ziffer löschen" ${d}>⌫</button></div>
   ${P.m==='open'?'<button class="link" data-a="lost">PIN vergessen?</button>':'<button class="link" data-a="padx">Abbrechen</button>'}</div>`;
   if(w)ptick=setInterval(()=>{if(waitMs()<=0||P)drawPad()},1000)}
@@ -217,12 +219,12 @@ function padOk(){const o=P;if(L){L.fails=0;L.until=0;saveL()}P=null;
   if(o.m==='open'){locked=false;drawPad();render()}else{drawPad();o.then?.()}}
 async function pinKey(n){
   if(!P||P.busy||P.m==='lost'||P.m==='code'||(P.m==='open'||P.m==='check')&&waitMs())return;
-  const q=P;q.err='';q.v=(q.v+n).slice(0,PINLEN);if(q.v.length<PINLEN)return drawPad();
+  const q=P;q.err='';q.v=(q.v+n).slice(0,pinLen());if(q.v.length<pinLen())return drawPad();
   q.busy=true;drawPad();const pin=q.v;
   try{
     if(q.m==='new'){if(weakPin(pin)){q.err='Diese PIN ist zu leicht zu erraten';q.v=''}else return pinPad('again',{first:pin,rec:q.rec})}
     else if(q.m==='again'){if(pin!==q.first)return pinPad('new',{rec:q.rec,err:'Die beiden PINs waren verschieden. Bitte noch einmal.'});
-      const salt=b64(rnd(16)),it=250000,hash=await pinHash(pin,salt,it),old=L;if(P!==q)return;L={after:60,cred:'',...L,salt,it,hash,fails:0,until:0};if(q.rec)delete L.rec;
+      const salt=b64(rnd(16)),it=250000,hash=await pinHash(pin,salt,it),old=L;if(P!==q)return;L={after:60,cred:'',...L,salt,it,hash,len:PINLEN,fails:0,until:0};if(q.rec)delete L.rec;
       if(!saveL()){L=old;if(locked)return pinPad('open',{err:'Die PIN konnte nicht gespeichert werden'});P=null;drawPad();return toast('Die PIN konnte nicht gespeichert werden')}
       P=null;if(q.rec)locked=false;drawPad();render();return toast(q.rec?'Neue PIN gilt. Der Code ist verbraucht, erstelle in den Einstellungen einen neuen.':old?'PIN geändert':'App-Sperre ist an')}
     else{const ok=await pinHash(pin,L.salt,L.it)===L.hash;if(P!==q)return;if(ok)return padOk();
@@ -482,9 +484,14 @@ function updBox(){
 function lockCard(){
   if(!L)return`<section class="card" id="lockC"><h2>App-Sperre</h2><p class="s" style="margin-bottom:10px">Die App öffnet sich dann nur noch mit deiner PIN${canFace?' oder mit Face ID':''}.</p><button class="btn main" style="width:100%" data-a="pinnew">PIN festlegen</button></section>`;
   return`<section class="card" id="lockC"><h2>App-Sperre ist an</h2>${canFace||L.cred?`<div class="accrow"><button role="switch" aria-checked="${!!L.cred}" data-a="facesw"><em aria-hidden="true"></em><span>Mit Face ID entsperren</span></button></div>`:''}
-  <p class="note" style="margin-top:8px">${L.rec?`Wiederherstellungscode für ${esc(maskMail(L.rec.mail))} ist eingerichtet.`:'Noch kein Wiederherstellungscode. Richte ihn ein, falls du deine PIN einmal vergisst.'}</p>
+  ${(L.len||6)!==PINLEN?'<p class="note" style="margin-top:8px">Deine PIN hat noch 6 Ziffern. Über „PIN ändern“ legst du eine mit 4 Ziffern fest.</p>':''}<p class="note" style="margin-top:8px">${L.rec?`Wiederherstellungscode für ${esc(maskMail(L.rec.mail))} ist eingerichtet.`:'Noch kein Wiederherstellungscode. Richte ihn ein, falls du deine PIN einmal vergisst.'}</p>
   <p style="margin:10px 0 6px">Sperren, wenn du die App verlässt</p><div class="seg" id="lockT">${[[0,'Sofort'],[60,'Nach 1 Min.'],[300,'Nach 5 Min.']].map(([n,t])=>`<button data-a="lockt" data-n="${n}" aria-pressed="${L.after===n}">${t}</button>`).join('')}</div>
   <div style="margin-top:12px">${[['locknow','Jetzt sperren'],['pinnew','PIN ändern'],['recnew',L.rec?'Neuen Code per E-Mail':'PIN per E-Mail wiederherstellen'],['lockoff','Sperre ausschalten']].map(([a,t])=>`<button class="go" data-a="${a}"><span>${t}</span><span aria-hidden="true">›</span></button>`).join('')}</div></section>`}
+/* Letzte Sicherung: eigener Speicherplatz, damit „Rückgängig“ und Wiederherstellen das Datum nicht verändern */
+const BKEY='finanzplaner.sicherung',bakAt=()=>{try{return +localStorage.getItem(BKEY)||0}catch(e){return 0}};
+const bakText=()=>{const b=bakAt();return b?whenUp(b):'noch keine gemerkt'};
+const bakOld=()=>{const b=bakAt();return b>0&&accs().some(a=>+a.up>b)};
+const bakBox=()=>!accs().length||S.demo?'':`<section class="card r" id="bakC" style="gap:12px"><span><small>Letzte Sicherung</small><br><b>${bakText()}</b>${bakOld()?'<br><small>Seitdem hast du neue Auszüge hochgeladen</small>':''}</span><button class="btn" style="flex:none" data-a="backup">Sichern</button></section>`;
 const upload=()=>`<button class="up" data-a="csv"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 20h16"/></svg><b>Kontoauszüge hochladen</b><small>CSV von DKB und Trade Republic, auch mehrere auf einmal</small></button>`;
 const firstP=()=>S.txs.length?pOf(S.txs.reduce((m,t)=>t.d<m?t.d:m,'9999-12-31')):pOf(today());
 const months=()=>{const l=[];for(let p=pOf(today()),a=firstP();p>=a;p=shift(p,-1))l.push(p);return l};
@@ -590,6 +597,7 @@ home(){
   <button class="total" data-a="go" data-v="accs"><span>Alle Konten zusammen</span><b class="n">${eur(tot)}</b><small>${est?'Schätzung, ein Kontostand fehlt noch. ':''}Tippen für die Aufteilung</small></button>
   <div class="two"><button class="btn" style="background:#fff" data-a="go" data-v="accs">Pro Konto</button><button class="btn" style="background:#fff" data-a="over" data-id="all">Gesamtübersicht</button></div>
   ${updBox()}
+  ${bakBox()}
   <section class="card" id="ov"><h2 style="margin:0">Gesamtübersicht</h2><small>${pName(p)}, seit ${dmy(pStart(p))}${SAL[shift(p,-1)]?', gestartet mit dem Gehalt':''}</small>${accs().length>1?`<details data-k="ov|x" ${U.op['ov|x']?'open':''} style="margin-top:6px"><summary><span>${sel==='all'?'Alle Konten':accs().filter(a=>inAcc(a.id,sel)).map(a=>sq(a.id)+' '+esc(a.name)).join(', ')}<br><span style="font-weight:600;text-decoration:underline">Konten einstellen</span></span></summary><div>${accSeg()}</div></details>`:''}<div class="r" style="min-height:44px"><span>Kontostand</span><b class="n" id="ovB">${eur(accs().reduce((n,a)=>inAcc(a.id,sel)?n+bal(a):n,0))}</b></div><button class="r" style="width:100%;min-height:44px" data-a="see" data-s="inc" data-h="1"><span>Einnahmen <span aria-hidden="true">›</span></span><b class="n">${eur(hs.inc)}</b></button><button class="r" style="width:100%;min-height:44px" data-a="see" data-s="out" data-h="1"><span>Ausgaben <span aria-hidden="true">›</span></span><b class="n">${eur(hs.out)}</b></button>${soRow(hs)}${split(hs)}<button class="btn" style="width:100%;margin-top:10px" data-a="mopen" data-h="1" data-p="${p}">Einnahmen und Kosten ansehen</button></section>
   ${freeCard(f)}
   ${upload()}
@@ -682,7 +690,7 @@ set(){return`<div class="r top"><button class="ic" data-a="go" data-v="home" ari
   <section class="card"><h2>Daten</h2>${[['data','Import, Sicherung und gelernte Händler'],['sos','Daueraufträge und Budgets'],['dups','Doppelte Buchungen']].map(([v,t])=>`<button class="go" data-a="go" data-v="${v}"><span>${t}</span><span aria-hidden="true">›</span></button>`).join('')}</section>`},
 data(){return`<div class="r top"><button class="ic" data-a="go" data-v="set" aria-label="Zurück" style="background:#fff">‹</button><h1 style="flex:1">Import und Daten</h1></div>
   <section class="card" style="display:grid;gap:12px"><h2 style="margin:0">Kontoauszug importieren</h2><p><b>DKB:</b> Im Online-Banking beim Konto die Umsätze als CSV exportieren.</p><p><b>Trade Republic:</b> In der App unter Profil, Kontoauszüge, Transaktionsexport.</p>${upload()}<small>Doppelte Buchungen werden erkannt und zählen nicht mit. Zeiträume dürfen sich also überschneiden.</small><button class="btn" data-a="go" data-v="dups">Doppelte Buchungen ansehen</button></section>
-  <section class="card" style="display:grid;gap:12px"><h2 style="margin:0">Sicherung</h2><p>Deine Daten liegen nur in diesem Browser. Speichere nach jedem Import eine Sicherung.</p><div class="two"><button class="btn" data-a="backup">Sicherung speichern</button><button class="btn" data-a="restore">Wiederherstellen</button></div><small>Die Sicherung ist nicht verschlüsselt. Bewahre sie an einem sicheren Ort auf.</small></section>
+  <section class="card" style="display:grid;gap:12px"><h2 style="margin:0">Sicherung</h2><p>Deine Daten liegen nur in diesem Browser. Speichere nach jedem Import eine Sicherung.</p><p>Letzte Sicherung: <b>${bakText()}</b></p><div class="two"><button class="btn" data-a="backup">Sicherung speichern</button><button class="btn" data-a="restore">Wiederherstellen</button></div><small>Die Sicherung ist nicht verschlüsselt. Bewahre sie an einem sicheren Ort auf.</small></section>
   <section class="card"><h2>Gelernte Händler</h2>${Object.entries(S.rules).sort().map(([k,r])=>`<div class="r" style="border-top:1px solid var(--line);min-height:52px"><span>${esc(r.t||k.replace('|',' · '))}<br><small>${esc(catName(r.c))}</small></span><button class="link" data-a="forget" data-id="${esc(k)}">Vergessen</button></div>`).join('')||'<p class="s">Noch nichts gelernt.</p>'}</section>
   <section class="card"><h2>Immer nachfragen</h2><p class="s">Diese Händler landen jedes Mal beim Wischen. Weitere markierst du direkt bei einer Buchung.</p>${Object.keys(S.ask).filter(k=>S.ask[k]).map(k=>`<div class="r"><span>${esc(k.replace('|',' · '))}</span><button class="link" data-a="noask" data-id="${esc(k)}">Entfernen</button></div>`).join('')}</section>
   <button class="link" data-a="wipe">Alle Daten löschen</button>`}
@@ -835,7 +843,7 @@ const A={
   setbal(){const c=cents(U.sheet.bal||'');if(isNaN(c)){toast('Bitte einen Betrag eingeben');return}S.accs[U.sheet.id].anchor={c,d:today()};save();U.sheet=null;dlg.close();render()},
   csv(){$('#csvFile').click()},restore(){$('#bakFile').click()},
   async backup(){const data=JSON.stringify(S),name=`finanzplaner-${today()}.json`;
-    try{if(dl)await dl.save({filename:name,data});else if(!window.claude){const file=new File([data],name,{type:'application/json'});if(matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[file]}))await navigator.share({files:[file]});else{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download=name;a.click()}}else throw 0;toast('Sicherung erstellt')}catch(e){toast('Die Sicherung wurde nicht gespeichert')}},
+    try{if(dl)await dl.save({filename:name,data});else if(!window.claude){const file=new File([data],name,{type:'application/json'});if(matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[file]}))await navigator.share({files:[file]});else{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download=name;a.click()}}else throw 0;try{localStorage.setItem(BKEY,Date.now())}catch(e){}render();toast('Sicherung erstellt')}catch(e){toast('Die Sicherung wurde nicht gespeichert')}},
   forget(b){undo=JSON.stringify(S);delete S.rules[b.id];save();render();toast('Vergessen. Neue Buchungen fragen wieder nach.',true)},
   noask(b){undo=JSON.stringify(S);S.ask[b.id]=false;save();render();toast('Entfernt',true)},
   wipe(){U.sheet={k:'wipe'};sheet()},wipe2(){S=fresh();save();U.sheet=null;dlg.close();U.v='home';render(true)}
