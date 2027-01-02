@@ -5,6 +5,6 @@ Alle Finanzdaten bleiben im Browser des Geräts, hier liegt nur der App-Code.
 
 - `index.html`: die ganze App
 - `sw.js`: Offline-Start und Updates
-- `test/`: Tests mit erfundenen Daten (`node test/test.js`, `node test/pwa.js`, `node test/lock.js`, brauchen Playwright)
+- `test/`: Tests mit erfundenen Daten (`node test/test.js`, `node test/pwa.js`, `node test/lock.js`, `node test/food.js`, brauchen Playwright)
 
 Schrift: Figtree, SIL Open Font License (`figtree-LICENSE.txt`).
