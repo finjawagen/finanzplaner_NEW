@@ -284,4 +284,13 @@ await p.click('.total');await shot('accs2');await wide('accs2');
  await p.click('.go[data-v=data]');assert((await p.textContent('#app')).includes('Letzte Sicherung: am 30.12.26'));
  // Abgebrochenes Teilen zählt nicht
  await p.evaluate(()=>{window.matchMedia=()=>({matches:true});navigator.canShare=()=>true;navigator.share=()=>Promise.reject(new Error('Abbruch'))});await p.click('[data-a=backup]');await p.waitForTimeout(100);assert((await p.textContent('#app')).includes('Letzte Sicherung: am 30.12.26'),'Abbruch');
+ // ---- Rubriken Finanzen und Ernährung
+ await p.evaluate(()=>localStorage.clear());await p.reload();const ak=()=>p.textContent('#bar [aria-current]'),nv=()=>p.locator('nav').isVisible();
+ assert.equal(await ak(),'Finanzen');assert(await nv());await p.screenshot({path:`${out}/s-fin.png`});
+ await p.click('nav [data-v=swipe]');await p.screenshot({path:`${out}/s-swipe.png`});await p.click('nav [data-v=plan]');await p.click('#bar [data-n=food]');assert.equal(await ak(),'Ernährung');assert(!await nv());assert.equal(await p.textContent('h1'),'Ernährung');await wide('food');
+ await p.click('#gear');assert.equal(await ak(),'Ernährung');await p.click('[data-n=mint]');assert.equal(await p.evaluate(()=>getComputedStyle(document.querySelector('#bar')).backgroundColor),'rgb(28, 92, 68)');await p.click('.top [data-a=go]');assert.equal(await p.textContent('h1'),'Ernährung');await p.screenshot({path:`${out}/s-food.png`});
+ await p.reload();assert.equal(await ak(),'Ernährung','bleibt nach Neustart');
+ await p.click('#bar [data-n=fin]');assert((await p.textContent('h1')).includes('Mein Finanzplaner'));await p.click('nav [data-v=plan]');await p.click('#bar [data-n=food]');await p.click('#bar [data-n=fin]');assert((await p.textContent('h1')).includes('Planung'),'zurück zur letzten Finanzseite');await p.click('#bar [data-n=fin]');assert((await p.textContent('h1')).includes('Mein Finanzplaner'));
+ await p.click('#ov [data-a=see][data-s=out]');assert(await p.evaluate(()=>document.querySelector('#out').getBoundingClientRect().top>=document.querySelector('#bar').getBoundingClientRect().bottom-1),'nicht unter dem Balken');
+ await p.setViewportSize({width:320,height:568});await wide('bar320');await p.setViewportSize({width:390,height:844});
  assert.deepEqual(errs,[]);console.log('Alle Tests bestanden');await b.close()})().catch(e=>{console.error(e);process.exit(1)});

@@ -13,7 +13,7 @@ srv.listen(0,async()=>{const b=await chromium.launch();try{
  await set();await shot('l-aus');await p.tap('[data-a=pinnew]');await tip('1234');await warte('zu leicht');await tip('2846');await warte('noch einmal');await tip('2840');await warte('verschieden');
  await tip('2846');await warte('noch einmal ein');await tip('2846');await offen();let l=await lk();assert(!JSON.stringify(l).includes('2846')&&l.hash&&l.after===60);assert((await p.textContent('#lockC')).includes('ist an'));await shot('l-an');
  // Neustart: gesperrt und nichts im Seiteninhalt
- await p.reload();assert(await zu());assert.equal(await p.textContent('#app'),'');assert(!(await p.content()).includes('7.777,00'));await shot('l-pin');
+ await p.reload();assert(await zu());assert.equal(await p.textContent('#app'),'');assert(!(await p.content()).includes('7.777,00'));await shot('l-pin');assert(!await p.locator('#bar').isVisible());
  await p.keyboard.type('11');await p.tap('[data-a=pb]');assert.equal(await p.locator('.dots .on').count(),1);await p.tap('[data-a=pb]');await tip('1112');await warte('Falsche PIN');assert(await zu());
  await tip('2846');await offen();assert((await p.textContent('#app')).includes('7.777,00'));assert.equal((await lk()).fails,0);
  // Fünf Fehlversuche: Wartezeit, auch nach Neustart
