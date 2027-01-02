@@ -2,4 +2,5 @@
 *.csv
 *.pdf
 *.json
+!angebote.json
 node_modules/

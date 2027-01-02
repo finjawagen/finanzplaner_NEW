@@ -1,0 +1,27 @@
+name: Angebote holen
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: angebote
+jobs:
+  holen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: node angebote.js
+        id: holen
+        continue-on-error: true
+      - name: Speichern, wenn sich etwas geändert hat
+        run: |
+          git add angebote.json
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -qm 'Angebote aktualisiert'
+          git pull -q --rebase && git push
+      - if: steps.holen.outcome == 'failure'
+        run: echo 'Mindestens ein Markt konnte nicht gelesen werden, siehe Schritt davor.' && exit 1
