@@ -277,11 +277,11 @@ await p.click('.total');await shot('accs2');await wide('accs2');
  await p.click('#upd summary');assert((await p.textContent('#upd')).includes('Letzte Buchung vom'));await wide('upd');await p.screenshot({path:`${out}/upd.png`});
  await p.evaluate(()=>{const k='finanzplaner.v1',s=JSON.parse(localStorage[k]);for(const a of Object.values(s.accs))delete a.up;localStorage[k]=JSON.stringify(s)});await p.reload();assert((await upT()).includes('noch nicht gemerkt'),'alte Daten');
  // ---- Letzte Sicherung
- const bt=()=>p.textContent('#bakC');assert((await bt()).includes('noch keine'));
+ const bt=()=>p.textContent('#bakC');await p.click('nav [data-v=home]');assert.equal(await p.locator('#bakC').count(),0,'nicht auf der Startseite');await p.click('#gear');assert((await bt()).includes('noch keine'));
  {const[d]=await Promise.all([p.waitForEvent('download'),p.click('#bakC [data-a=backup]')]);const o=JSON.parse(fs.readFileSync(await d.path(),'utf8'));assert(o.txs.length&&o.accs)}
- assert((await bt()).includes('heute um 08:00 Uhr')&&!(await bt()).includes('Seitdem'));await wide('sicherung');await p.screenshot({path:`${out}/bak.png`});
- await zeit('2027-01-04T10:00:00');assert((await bt()).includes('am 30.12.26 (vor 5 Tagen)'));await up(giro([]));await p.click('nav [data-v=home]');assert((await bt()).includes('Seitdem'));
- await p.click('#gear');await p.click('.go[data-v=data]');assert((await p.textContent('#app')).includes('Letzte Sicherung: am 30.12.26'));
+ assert((await bt()).includes('heute um 08:00 Uhr')&&!(await bt()).includes('Seitdem'));await wide('sicherung');await p.screenshot({path:`${out}/bak.png`,fullPage:true});
+ await zeit('2027-01-04T10:00:00');await p.click('#gear');assert((await bt()).includes('am 30.12.26 (vor 5 Tagen)'));await up(giro([]));await p.click('nav [data-v=home]');await p.click('#gear');assert((await bt()).includes('Seitdem'));
+ await p.click('.go[data-v=data]');assert((await p.textContent('#app')).includes('Letzte Sicherung: am 30.12.26'));
  // Abgebrochenes Teilen zählt nicht
  await p.evaluate(()=>{window.matchMedia=()=>({matches:true});navigator.canShare=()=>true;navigator.share=()=>Promise.reject(new Error('Abbruch'))});await p.click('[data-a=backup]');await p.waitForTimeout(100);assert((await p.textContent('#app')).includes('Letzte Sicherung: am 30.12.26'),'Abbruch');
  assert.deepEqual(errs,[]);console.log('Alle Tests bestanden');await b.close()})().catch(e=>{console.error(e);process.exit(1)});
