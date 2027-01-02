@@ -763,7 +763,7 @@ function sheet(){if(locked)return;
     ${h.err?`<p role="alert" style="color:var(--fix);font-weight:600">${esc(h.err)}</p>`:''}${h.info?`<p role="status">${esc(h.info)}</p>`:''}
     <button class="btn main" data-a="recmail">E-Mail mit Code öffnen</button><button class="btn" data-a="reccopy">Code kopieren</button>${h.ok?'<button class="btn" data-a="recdone">Fertig, E-Mail ist verschickt</button>':''}
     <p class="s">Deine Mail-App öffnet sich mit dem fertigen Text. Tippe dort auf Senden. Die Adresse bleibt nur auf diesem Gerät gespeichert.</p></div>`
-  else if(h.k==='meal'||h.k==='toplan')dlg.innerHTML=foodSheet(h);
+  else if(h.k==='meal'||h.k==='toplan'||h.k==='rcat')dlg.innerHTML=foodSheet(h);
   else if(h.k==='wipe')dlg.innerHTML=`<div class="sh"><h2 style="margin:0">Wirklich alles löschen?</h2><p>Buchungen, Budgets und gelernte Händler werden aus diesem Browser entfernt. Wochenplan, Rezepte und Einkaufsliste bleiben.</p><button class="btn main" data-a="wipe2">Alles löschen</button><button class="btn" data-a="close">Abbrechen</button></div>`;
   if(!dlg.open)dlg.showModal();
 }
@@ -907,8 +907,8 @@ function demo(){
 /* ---------- Ernährung ----------
    Eigener Speicherplatz, damit Kontoimport und Beispieldaten nichts davon berühren.
    Rezept: {id,n,por,ing:[{a,u,n}],st,url}; Plan: Datum -> [{t}|{r,p}]; eigene Einkäufe: items */
-const FKEY='finanzplaner.ernaehrung',freshF=()=>({rec:[],plan:{},items:[],ok:{},draft:null});
-const cleanF=o=>{const f={...freshF(),...(o&&typeof o==='object'?o:{})};if(!Array.isArray(f.rec))f.rec=[];if(!Array.isArray(f.items))f.items=[];for(const r of f.rec)r.ing=Array.isArray(r.ing)?r.ing:[];return f};
+const FKEY='finanzplaner.ernaehrung',freshF=()=>({rec:[],plan:{},items:[],ok:{},cats:[],draft:null});
+const cleanF=o=>{const f={...freshF(),...(o&&typeof o==='object'?o:{})};if(!Array.isArray(f.rec))f.rec=[];if(!Array.isArray(f.items))f.items=[];if(!Array.isArray(f.cats))f.cats=[];for(const r of f.rec){r.ing=Array.isArray(r.ing)?r.ing:[];r.cats=Array.isArray(r.cats)?r.cats.filter(c=>f.cats.includes(c)):[]}return f};
 let F=freshF(),undoF=null,undoR=null;try{F=cleanF(JSON.parse(localStorage.getItem(FKEY)))}catch(e){}
 const saveF=()=>{try{localStorage.setItem(FKEY,JSON.stringify(F));storeOk=true}catch(e){storeOk=false}};
 const keepF=()=>{undoF=JSON.stringify(F);undo=null};
@@ -989,6 +989,11 @@ const back=(v,l)=>`<button class="ic" data-a="go" data-v="${v}" aria-label="Zur�
 const weekNav=()=>{const w=weekOf(),o=U.wk||0;return`<div class="r"><button class="ic" data-a="wk" data-n="-1" aria-label="Vorige Woche">‹</button><div style="text-align:center"><b>${o===0?'Diese Woche':o===1?'Nächste Woche':o===-1?'Letzte Woche':'Woche'}</b><br><small>${dmy(w)} bis ${dmy(add(w,6))}</small></div><button class="ic" data-a="wk" data-n="1" aria-label="Nächste Woche">›</button></div>`};
 const stepper=(a,p)=>`<div class="stp"><button class="ic" data-a="${a}" data-n="-1" aria-label="Eine Portion weniger" ${p<=1?'disabled':''}>−</button><b class="n" role="status">${p} ${p===1?'Portion':'Portionen'}</b><button class="ic" data-a="${a}" data-n="1" aria-label="Eine Portion mehr" ${p>=99?'disabled':''}>+</button></div>`;
 const unitSel=(attr,u,l)=>`<select ${attr} aria-label="Einheit">${[...new Set([...l,u])].map(x=>`<option value="${esc(x)}" ${x===u?'selected':''}>${esc(x)||'–'}</option>`).join('')}</select>`;
+/* Rezeptkategorien: frei benannt, ein Rezept darf in mehreren stehen */
+const rcSort=()=>[...F.cats].sort((a,b)=>a.localeCompare(b,'de')),rcOf=r=>(r.cats||[]).filter(c=>F.cats.includes(c)).sort((a,b)=>a.localeCompare(b,'de'));
+const inCat=(r,c)=>!c||(c==='-'?!rcOf(r).length:rcOf(r).includes(c.slice(1))); // c: '' alle, '-' ohne, sonst '=Name'
+const rcBar=(a,c)=>F.cats.length?`<div class="chips" style="margin:0">${[['','Alle'],...rcSort().map(x=>['='+x,x]),...(F.rec.some(r=>!rcOf(r).length)?[['-','Ohne Kategorie']]:[])].map(([v,t])=>`<button data-a="${a}" data-c="${esc(v)}" aria-pressed="${(c||'')===v}">${esc(t)}</button>`).join('')}</div>`:'';
+const rcPick=r=>`<section class="card" id="rcC"><h2>Kategorien</h2><div class="chips" style="margin-bottom:0">${rcSort().map(c=>`<button data-a="rctog" data-c="${esc(c)}" aria-pressed="${rcOf(r).includes(c)}">${esc(c)}</button>`).join('')}<button data-a="rcman">+ Neue Kategorie</button></div></section>`;
 const FV={
 food(){const w=weekOf();return`<div class="r top"><h1>Wochenplan</h1>${GEAR}</div><section class="card">${weekNav()}</section>
   ${DAYS.map((n,i)=>{const d=add(w,i),l=F.plan[d]||[];return`<section class="card day" ${d===today()?'aria-current="date"':''}><div class="r"><h2 style="margin:0">${n}<small style="font-weight:400"> ${dmy(d).slice(0,6)}${d===today()?' · heute':''}</small></h2><button class="ic" data-a="meal" data-d="${d}" aria-label="Essen für ${n} hinzufügen">+</button></div>${l.map((m,j)=>`<button class="go" data-a="meal" data-d="${d}" data-n="${j}"><span>${esc(mealName(m))}${m.r&&recOf(m.r)?`<br><small>Rezept, ${m.p} ${m.p===1?'Portion':'Portionen'}</small>`:''}</span><span aria-hidden="true">›</span></button>`).join('')}</section>`}).join('')}
@@ -997,16 +1002,19 @@ rec(){const q=(U.rq||'').toLowerCase(),l=[...F.rec].sort((a,b)=>a.n.localeCompar
   ${F.draft?`<button class="note" style="background:#fff" data-a="go" data-v="redit"><b>Entwurf weiter bearbeiten</b><br><small>${esc(F.draft.n||'Noch ohne Namen')}</small></button>`:''}
   <div class="two"><button class="btn main" data-a="recadd">Neues Rezept</button><button class="btn" style="background:#fff" data-a="go" data-v="rimp">Aus Chefkoch</button></div>
   ${l.length>6?`<input type="search" id="rq" placeholder="Rezept oder Zutat suchen" aria-label="Rezepte durchsuchen" value="${esc(U.rq||'')}">`:''}
+  ${F.cats.length?`<div>${rcBar('rcf',U.rc)}<button class="link" data-a="rcman">Kategorien bearbeiten</button></div>`:'<button class="btn" style="background:#fff" data-a="rcman">Kategorien anlegen</button>'}
   <section class="card" id="recL">${recList()}</section>`},
 recv(){const r=recOf(U.rid);if(!r)return FV.rec();const p=U.por||r.por,f=p/r.por;return`<div class="r top">${back('rec')}<h1 style="flex:1;overflow-wrap:anywhere">${esc(r.n)}</h1></div>
   <section class="card"><div class="r" style="margin-bottom:6px"><h2 style="margin:0">Zutaten</h2></div>${stepper('por',p)}${r.ing.map((x,i)=>{const c=x.a!=null&&UCONV[x.u]&&Object.keys(UCONV).filter(u=>UCONV[u][0]===UCONV[x.u][0]&&(UN.includes(u)||u===x.u));return`<div class="ing"><b class="n">${qfmt(x.a==null?null:x.a*f,x.u)}</b>${c?unitSel(`data-vu="${i}"`,x.u,c):`<span>${esc(x.u)}</span>`}<span>${esc(x.n)}</span></div>`}).join('')||'<p class="s">Noch keine Zutaten.</p>'}</section>
   ${r.st?`<section class="card"><h2>Zubereitung</h2><p style="white-space:pre-line;overflow-wrap:anywhere">${esc(r.st)}</p></section>`:''}
+  ${rcPick(r)}
   <button class="btn main" data-a="toplan">In den Wochenplan</button><div class="two"><button class="btn" style="background:#fff" data-a="recedit">Bearbeiten</button><button class="btn" style="background:#fff" data-a="recdel">Löschen</button></div>
   ${/^https:\/\//.test(r.url||'')?`<p class="s"><a href="${esc(r.url)}" target="_blank" rel="noreferrer" style="color:inherit">Original ansehen</a></p>`:''}`},
-redit(){const d=F.draft??={n:'',por:2,ing:[{a:'',u:'g',n:''}],st:'',url:''};return`<div class="r top">${back(d.id?'recv':'rec')}<h1 style="flex:1">${d.id?'Rezept ändern':'Neues Rezept'}</h1></div>
+redit(){const d=F.draft??={n:'',por:2,ing:[{a:'',u:'g',n:''}],st:'',url:'',cats:U.rc?.[0]==='='?[U.rc.slice(1)]:[]};return`<div class="r top">${back(d.id?'recv':'rec')}<h1 style="flex:1">${d.id?'Rezept ändern':'Neues Rezept'}</h1></div>
   <section class="card" style="display:grid;gap:14px"><label>Name<input type="text" data-r="n" maxlength="120" value="${esc(d.n)}" placeholder="z. B. Linsensuppe"></label><div><b>Portionen</b>${stepper('dpor',d.por)}<small>Für so viele gelten die Mengen unten.</small></div></section>
   <section class="card"><h2>Zutaten</h2>${d.ing.map((x,i)=>`<div class="ingE"><input type="text" data-r="ing.${i}.n" aria-label="Zutat ${i+1}" maxlength="120" value="${esc(x.n)}" placeholder="Zutat"><button class="ic" data-a="ingdel" data-n="${i}" aria-label="Zutat ${i+1} entfernen">×</button><input type="text" inputmode="decimal" data-r="ing.${i}.a" aria-label="Menge ${i+1}" maxlength="12" value="${esc(x.a)}" placeholder="Menge">${unitSel(`data-eu="${i}"`,x.u,UN)}</div>`).join('')}<button class="btn" style="width:100%;margin-top:12px" data-a="ingadd">+ Zutat</button></section>
   <section class="card"><label>Zubereitung<textarea data-r="st" rows="8" placeholder="Schritte eintippen">${esc(d.st)}</textarea></label></section>
+  ${rcPick(d)}
   ${U.rerr?`<p class="note" role="alert"><b>${esc(U.rerr)}</b></p>`:''}<button class="btn main" data-a="recsave">Rezept speichern</button><button class="link" data-a="recdrop">Verwerfen</button>`},
 rimp(){return`<div class="r top">${back('rec')}<h1 style="flex:1">Aus Chefkoch</h1></div>
   <section class="card" style="display:grid;gap:12px" id="ckK"><h2 style="margin:0">Mit Kurzbefehl</h2><p class="s">Auf der Rezeptseite in Safari den Kurzbefehl starten, dann hier einfügen.</p><button class="btn main" data-a="ckpaste">Rezept einfügen</button>
@@ -1021,16 +1029,28 @@ shop(){const w=weekOf(),l=shopping(w),own=F.items,row=(x,own)=>`<div class="chk"
   ${o.some(x=>!x.ok)?`<section class="card" id="shO"><h2>Eigene Einträge</h2>${o.filter(x=>!x.ok).map(x=>row(x,1)).join('')}</section>`:''}
   <section class="card" id="shP"><h2>Aus dem Wochenplan</h2>${weekNav()}<div style="margin-top:8px">${l.filter(x=>!x.ok).map(x=>row(x)).join('')||`<p class="s">${l.length?'Alles abgehakt.':'Für diese Woche sind noch keine Rezepte geplant. Wähle im Wochenplan Rezepte aus, dann erscheinen die Zutaten hier.'}</p>`}</div></section>
   ${done.length?`<section class="card" id="shD"><h2>Erledigt</h2>${done.join('')}${o.some(x=>x.ok)?'<button class="link" data-a="itclear">Erledigte eigene Einträge entfernen</button>':''}</section>`:''}`}};
-const recList=()=>{const q=(U.rq||'').toLowerCase(),l=F.rec.filter(r=>!q||r.n.toLowerCase().includes(q)||r.ing.some(x=>x.n.toLowerCase().includes(q))).sort((a,b)=>a.n.localeCompare(b.n,'de'));return l.map((r,i)=>`<button class="go" ${i?'':'style="border-top:0"'} data-a="recopen" data-id="${r.id}"><span>${esc(r.n)}<br><small>${r.ing.length} ${r.ing.length===1?'Zutat':'Zutaten'}, ${r.por} ${r.por===1?'Portion':'Portionen'}</small></span><span aria-hidden="true">›</span></button>`).join('')||`<p class="s">${q?'Nichts gefunden.':'Noch keine Rezepte. Lege dein erstes an oder hole eins aus Chefkoch.'}</p>`};
+const recList=()=>{const q=(U.rq||'').toLowerCase(),l=F.rec.filter(r=>inCat(r,U.rc)).filter(r=>!q||r.n.toLowerCase().includes(q)||r.ing.some(x=>x.n.toLowerCase().includes(q))).sort((a,b)=>a.n.localeCompare(b.n,'de'));return l.map((r,i)=>`<button class="go" ${i?'':'style="border-top:0"'} data-a="recopen" data-id="${r.id}"><span>${esc(r.n)}<br><small>${r.ing.length} ${r.ing.length===1?'Zutat':'Zutaten'}, ${r.por} ${r.por===1?'Portion':'Portionen'}${rcOf(r).length?`<br>${esc(rcOf(r).join(', '))}`:''}</small></span><span aria-hidden="true">›</span></button>`).join('')||`<p class="s">${q?'Nichts gefunden.':U.rc?'In dieser Kategorie ist noch kein Rezept. Öffne ein Rezept und tippe dort die Kategorie an.':'Noch keine Rezepte. Lege dein erstes an oder hole eins aus Chefkoch.'}</p>`};
 function foodSheet(h){
   const day=d=>`${DAYS[(num(d)+3)%7]}, ${dmy(d).slice(0,6)}`,X='<button class="ic" data-a="close" aria-label="Schließen">×</button>';
   if(h.k==='meal'){const m=h.i!=null?F.plan[h.d]?.[h.i]:null,q=(h.q||'').toLowerCase();
     if(m?.r&&recOf(m.r))return`<div class="sh"><div class="r"><h2 style="margin:0;overflow-wrap:anywhere">${esc(mealName(m))}</h2>${X}</div><p class="s">${day(h.d)}</p>${stepper('mpor',m.p)}<button class="btn main" data-a="mealrec">Rezept ansehen</button><button class="btn" data-a="mealdel">Aus dem Plan entfernen</button></div>`;
-    return`<div class="sh"><div class="r"><h2 style="margin:0">${day(h.d)}</h2>${X}</div><label for="mT">Text eintippen<input type="text" id="mT" data-f="t" maxlength="120" value="${esc(h.t||'')}" placeholder="z. B. Reste oder Essen gehen"></label><button class="btn main" data-a="mealok">${m?'Speichern':'Eintragen'}</button>${m?'<button class="btn" data-a="mealdel">Aus dem Plan entfernen</button>':`<div><b>Oder Rezept auswählen</b><div class="chips" style="margin:8px 0 0">${[...F.rec].sort((a,b)=>a.n.localeCompare(b.n,'de')).map(r=>`<button data-a="mealpick" data-id="${r.id}">${esc(r.n)}</button>`).join('')||'<p class="s">Noch keine Rezepte gespeichert.</p>'}</div></div>`}</div>`}
+    return`<div class="sh"><div class="r"><h2 style="margin:0">${day(h.d)}</h2>${X}</div><label for="mT">Text eintippen<input type="text" id="mT" data-f="t" maxlength="120" value="${esc(h.t||'')}" placeholder="z. B. Reste oder Essen gehen"></label><button class="btn main" data-a="mealok">${m?'Speichern':'Eintragen'}</button>${m?'<button class="btn" data-a="mealdel">Aus dem Plan entfernen</button>':`<div><b>Oder Rezept auswählen</b><div style="margin-top:8px">${rcBar('mealcat',h.c)}</div><div style="margin-top:8px" id="mR">${F.rec.filter(r=>inCat(r,h.c)).sort((a,b)=>a.n.localeCompare(b.n,'de')).map(r=>`<button class="go" data-a="mealpick" data-id="${r.id}"><span>${esc(r.n)}</span><span aria-hidden="true">+</span></button>`).join('')||`<p class="s">${F.rec.length?'In dieser Kategorie ist kein Rezept.':'Noch keine Rezepte gespeichert.'}</p>`}</div></div>`}</div>`}
+  if(h.k==='rcat')return`<div class="sh"><div class="r"><h2 style="margin:0">Kategorien</h2>${X}</div><label for="rcN">Neue Kategorie<span style="display:grid;grid-template-columns:1fr auto;gap:8px"><input type="text" id="rcN" data-f="n" maxlength="30" value="${esc(h.n||'')}" placeholder="z. B. Suppen" autocomplete="off"><button class="btn main" data-a="rcadd">Dazu</button></span></label>${h.err?`<p role="alert" style="color:var(--fix);font-weight:600">${esc(h.err)}</p>`:''}
+    <div>${rcSort().map(c=>{const n=F.rec.filter(r=>rcOf(r).includes(c)).length;return h.ren===c?`<div style="display:grid;grid-template-columns:1fr auto;gap:8px;padding:8px 0"><input type="text" id="rcR" data-f="rn" maxlength="30" aria-label="Neuer Name für ${esc(c)}" value="${esc(h.rn)}"><button class="btn main" data-a="rcrenok">Speichern</button></div>`:`<div class="r" style="border-top:1px solid var(--line);min-height:52px"><span style="overflow-wrap:anywhere"><b>${esc(c)}</b><br><small>${n} ${n===1?'Rezept':'Rezepte'}</small></span><span style="display:flex;gap:14px;flex:none"><button class="link" data-a="rcren" data-c="${esc(c)}">Umbenennen</button><button class="link" data-a="rcdel" data-c="${esc(c)}">Löschen</button></span></div>`}).join('')}</div><button class="btn" data-a="close">Fertig</button></div>`;
   return`<div class="sh"><div class="r"><h2 style="margin:0">Für welchen Tag?</h2>${X}</div><p class="s">${esc(recOf(U.rid)?.n)}, ${U.por||recOf(U.rid)?.por} Portionen</p><div>${Array.from({length:14},(_,i)=>add(today(),i)).map(d=>`<button class="go" data-a="planpick" data-d="${d}"><span>${day(d)}${d===today()?' (heute)':''}</span></button>`).join('')}</div></div>`}
-const openDraft=d=>{F.draft={...d,ing:d.ing.map(x=>({a:x.a==null||x.a===''?'':typeof x.a==='number'?qf.format(x.a):x.a,u:x.u,n:x.n}))};U.rerr='';saveF();A.go({v:'redit'})};
+const openDraft=d=>{F.draft={...d,cats:[...(d.cats||(U.rc?.[0]==='='?[U.rc.slice(1)]:[]))],ing:d.ing.map(x=>({a:x.a==null||x.a===''?'':typeof x.a==='number'?qf.format(x.a):x.a,u:x.u,n:x.n}))};U.rerr='';saveF();A.go({v:'redit'})};
 const addItem=()=>{const e=$('#itN'),g=parseIng(e.value.slice(0,80));if(!g.n)return e.focus();keepF();F.items.push({id:uid(),n:g.n,a:g.a,u:g.u,ok:false});saveF();render();$('#itN').focus()};
+const rcTarget=()=>U.v==='redit'?F.draft:U.v==='recv'?recOf(U.rid):null,rcName=x=>String(x||'').replace(/\s+/g,' ').trim().slice(0,30),rcSame=n=>F.cats.find(c=>c.toLowerCase()===n.toLowerCase());
 const FA={
+  rcf(b){U.rc=b.c;render()},mealcat(b){U.sheet.c=b.c;sheet()},
+  rcman(){U.sheet={k:'rcat',n:''};sheet();$('#rcN').focus()},
+  rctog(b){const r=rcTarget();if(!r)return;const l=rcOf(r);r.cats=l.includes(b.c)?l.filter(c=>c!==b.c):[...l,b.c];saveF();render()},
+  rcadd(){const h=U.sheet,n=rcName(h.n);if(!n)return $('#rcN').focus();const r=rcTarget(),old=rcSame(n);if(old&&(!r||rcOf(r).includes(old))){h.err='Diese Kategorie gibt es schon.';return sheet()}
+    keepF();if(!old)F.cats.push(n);if(r)r.cats=[...rcOf(r),old||n];saveF();if(r){U.sheet=null;dlg.close();render();return}h.n='';h.err='';render();sheet();$('#rcN').focus()},
+  rcren(b){Object.assign(U.sheet,{ren:b.c,rn:b.c,err:''});sheet();$('#rcR').focus()},
+  rcrenok(){const h=U.sheet,n=rcName(h.rn),o=h.ren,x=rcSame(n);if(!n)return;if(x&&x!==o){h.err='Diese Kategorie gibt es schon.';return sheet()}
+    keepF();const m=c=>c===o?n:c;F.cats=F.cats.map(m);for(const r of[...F.rec,F.draft])if(r?.cats)r.cats=r.cats.map(m);if(U.rc==='='+o)U.rc='='+n;h.ren=null;h.err='';saveF();render();sheet()},
+  rcdel(b){keepF();F.cats=F.cats.filter(c=>c!==b.c);for(const r of[...F.rec,F.draft])if(r?.cats)r.cats=r.cats.filter(c=>c!==b.c);if(U.rc==='='+b.c)U.rc='';saveF();U.sheet=null;dlg.close();render();toast('Kategorie gelöscht, die Rezepte bleiben',true)},
   wk(b){U.wk=(U.wk||0)+ +b.n;render()},
   meal(b){const m=b.n!=null?F.plan[b.d]?.[b.n]:null;U.sheet={k:'meal',d:b.d,i:b.n!=null?+b.n:null,t:m?mealName(m):''};sheet()},
   mealok(){const h=U.sheet,t=(h.t||'').trim().slice(0,120);if(!t)return $('#mT').focus();keepF();const l=F.plan[h.d]??=[];if(h.i!=null)l[h.i]={t};else l.push({t});FA.fdone()},
@@ -1051,7 +1071,7 @@ const FA={
   recdrop(){keepF();const id=F.draft?.id;F.draft=null;saveF();A.go({v:id?'recv':'rec'});toast('Verworfen',true)},
   recsave(){const d=F.draft,err=x=>{U.rerr=x;render()},n=d.n.trim();if(!n)return err('Bitte gib dem Rezept einen Namen.');
     const ing=d.ing.filter(x=>x.n.trim()||String(x.a).trim());for(const x of ing){if(!x.n.trim())return err(`Bei „${x.a} ${x.u}“ fehlt die Zutat.`);if(String(x.a).trim()&&qty(x.a)==null)return err(`Die Menge bei „${x.n}“ kann ich nicht lesen.`)}
-    keepF();const r={id:d.id||uid(),n,por:d.por,ing:ing.map(x=>({a:qty(x.a),u:x.u,n:x.n.trim()})),st:d.st.trim(),url:d.url||''},i=F.rec.findIndex(x=>x.id===r.id);
+    keepF();const r={id:d.id||uid(),n,por:d.por,ing:ing.map(x=>({a:qty(x.a),u:x.u,n:x.n.trim()})),st:d.st.trim(),url:d.url||'',cats:rcOf(d)},i=F.rec.findIndex(x=>x.id===r.id);
     if(i>=0)F.rec[i]=r;else F.rec.push(r);F.draft=null;U.rerr='';U.rid=r.id;U.por=0;U.ckT=U.ckU='';saveF();A.go({v:'recv'});toast('Rezept gespeichert')},
   async ckget(){const m=(U.ckU||'').match(/chefkoch\.de\/rezepte\/(?:.*?\/)?(\d{6,})/);if(!m){U.ckE='Das ist kein Link zu einem Chefkoch-Rezept.';return render()}
     U.ckB=true;U.ckE='';render();const url='https://www.chefkoch.de/rezepte/'+m[1]+'/';let d=null;
@@ -1071,7 +1091,7 @@ document.addEventListener('input',e=>{const t=e.target;
 document.addEventListener('change',e=>{const t=e.target;
   if(t.dataset.eu!=null){F.draft.ing[t.dataset.eu].u=t.value;saveF()}
   if(t.dataset.vu!=null){const x=recOf(U.rid).ing[t.dataset.vu],c=conv(x.a,x.u,t.value);if(c!=null){x.a=c;x.u=t.value;saveF();render()}}});
-document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;if(e.target.id==='itN'){e.preventDefault();addItem()}if(e.target.id==='mT'){e.preventDefault();FA.mealok()}});
+document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;if(e.target.id==='itN'){e.preventDefault();addItem()}if(e.target.id==='mT'){e.preventDefault();FA.mealok()}if(e.target.id==='rcN'){e.preventDefault();FA.rcadd()}if(e.target.id==='rcR'){e.preventDefault();FA.rcrenok()}});
 
 Object.assign(V,FV);Object.assign(A,FA);
 
