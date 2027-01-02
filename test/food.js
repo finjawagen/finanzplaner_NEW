@@ -83,6 +83,7 @@ const {chromium,devices}=require('playwright'),fs=require('fs'),assert=require('
  assert.deepEqual(await dl('Butter'),['Aldi Süd 1,09 €']);assert.deepEqual(await dl('Milch'),[]);assert.deepEqual(await dl('Zwiebel'),['Aldi Süd 0,99 €']);assert.deepEqual(await dl('Zucchini'),['Aldi Süd 1,59 € ab 21.12.']);assert.deepEqual(await dl('Kaffee'),['Aldi Süd 9,99 €']);assert((await T('#dlN')).startsWith('4 Artikel'));await wide('kacheln');await shot('d-shop');
  assert.equal(await p.locator('main a[target=_blank]').count(),0);
  await p.tap('.dl button:has-text("1,59")');let dt=await T('dialog');assert(dt.includes('<b>XXL</b>')&&dt.includes('ab 21.12.26'),dt);await p.tap('[data-a=dlno]');assert.deepEqual(await dl('Zucchini'),[]);await p.tap('[data-a=undo]');assert.equal((await dl('Zucchini')).length,1);await toast();
+ {const h=await p.$$eval('#shP .chk:has([data-a=itok],[data-a=shok])',l=>l.map(e=>[!!e.querySelector('.dl'),e.offsetHeight]));const mit=Math.max(...h.filter(x=>x[0]).map(x=>x[1])),ohne=Math.max(...h.filter(x=>!x[0]).map(x=>x[1]));assert(mit<=ohne+1,`Zeile mit Angebot ${mit}px, ohne ${ohne}px`)}
  // Kategorien
  const gr=()=>p.$$eval('#shP .gk',l=>l.map(h=>{const o=[];for(let e=h.nextElementSibling;e&&e.matches('.chk');e=e.nextElementSibling)o.push(e.querySelector('b').textContent);return h.textContent+': '+o.join(', ')}));
  assert.deepEqual(await gr(),['Obst & Gemüse: Zucchini, Zwiebel','Kühlregal: Butter, Milch','Getränke: Kaffee']);assert(!(await T('main')).includes('Aldi Nord'));
