@@ -34,5 +34,27 @@ srv.listen(0,async()=>{const b=await chromium.launch();try{
  await set();await p.tap('[data-a=lockoff]');await tip('111112');await warte('Falsche');assert(await lk());await tip('730518');await offen();assert.equal(await lk(),null);await p.reload();assert(!await zu());
  // Vergessen: erst nach zweiter Bestätigung wird gelöscht
  await set();await p.tap('[data-a=pinnew]');await tip('284619');await warte('noch einmal ein');await tip('284619');await offen();await p.reload();await p.tap('[data-a=lost]');await shot('l-lost');await p.tap('[data-a=lostsure]');await p.tap('[data-a=lostback]');assert(await zu()&&await lk());await p.tap('[data-a=lost]');await p.tap('[data-a=lostsure]');await p.tap('[data-a=lostwipe]');await offen();assert.equal(await lk(),null);assert(!(await p.textContent('#app')).includes('7.777,00'));
+ // Wiederherstellungscode per E-Mail
+ await p.evaluate(()=>localStorage.setItem('finanzplaner.v1',JSON.stringify({accs:{z:{id:'z',name:'Testkonto',color:'#123456',anchor:{c:777700,d:'2026-12-19'}}},txs:[],ver:3})));await p.reload();
+ await set();await p.tap('[data-a=pinnew]');await tip('284619');await warte('noch einmal ein');await tip('284619');await offen();
+ const einr=async()=>{await p.tap('[data-a=recnew]');await warte('aktuelle PIN');await tip('284619');await p.waitForSelector('#rC');return(await p.textContent('#rC')).trim()};
+ const c1=await einr();assert(/^[2-9A-Z]{4}-[2-9A-Z]{4}-[2-9A-Z]{4}$/.test(c1));assert(!(await lk()).rec);
+ await p.fill('#rM','quatsch');await p.tap('[data-a=reccopy]');await p.waitForSelector('dialog [role=alert]');assert(!(await lk()).rec);
+ const mails=[];await c.grantPermissions(['clipboard-read','clipboard-write']);p.on('request',q=>mails.push(q.url()));await p.fill('#rM','max+geld@beispiel.de');await shot('l-rec');await p.tap('[data-a=reccopy]');await p.waitForSelector('[data-a=recdone]');assert.equal(await p.evaluate(()=>navigator.clipboard.readText()),c1);
+ assert.equal(mails.length,0,'nichts geht ins Netz');l=await lk();assert(l.rec.mail==='max+geld@beispiel.de'&&!JSON.stringify(l).includes(c1)&&!JSON.stringify(l).includes(c1.replace(/-/g,'')));
+ await p.tap('[data-a=recdone]');assert((await p.textContent('#lockC')).includes('ma…@beispiel.de'));
+ // ein neuer Code ersetzt den alten; die E-Mail öffnet sich mit Adresse und Code
+ const c2=await einr();await cdp.send('Page.enable');const nav=new Promise(r=>cdp.on('Page.frameRequestedNavigation',e=>r(e.url)));await p.tap('[data-a=recmail]');const ml=decodeURIComponent(await Promise.race([nav,new Promise((_,x)=>setTimeout(()=>x(Error('keine E-Mail')),4000))]));assert(ml.startsWith('mailto:max+geld@beispiel.de?')&&ml.includes(c2),ml);
+ await weg(200);assert(!await zu(),'Zeit zum Verschicken');await p.reload();
+ const code=async x=>{await p.fill('#rcI',x);await p.tap('[data-a=codeok]')};
+ await p.tap('[data-a=lost]');await shot('l-lost2');await p.tap('[data-a=code]');await code('abc');await warte('12 Zeichen');await code(c1);await warte('stimmt nicht');await shot('l-code');
+ await code(' '+c2.toLowerCase().replace(/-/g,' '));await warte('Neue PIN');assert(await zu());
+ // Abbruch: weiter gesperrt, Code noch gültig
+ await p.tap('[data-a=padx]');await warte('Gib deine PIN ein');assert.equal(await p.textContent('#app'),'');assert((await lk()).rec);
+ await p.tap('[data-a=lost]');await p.tap('[data-a=code]');await code(c2);await warte('Neue PIN');await tip('730518');await warte('noch einmal ein');await tip('730519');await warte('verschieden');await tip('730518');await warte('noch einmal ein');await tip('730518');await offen();
+ assert((await p.textContent('#app')).includes('7.777,00'),'Daten noch da');assert(!(await lk()).rec,'Code verbraucht');await p.reload();await tip('284619');await warte('Falsche');await tip('730518');await offen();
+ // Raten wird gebremst
+ await p.evaluate(()=>{const k='finanzplaner.sperre',o=JSON.parse(localStorage[k]);o.rec={mail:'a@b.de',salt:o.salt,it:1000,hash:'x'};localStorage[k]=JSON.stringify(o)});await p.reload();await p.tap('[data-a=lost]');await p.tap('[data-a=code]');for(let i=0;i<5;i++){await code('ABCDABCDABCD');await warte(i<4?'stimmt nicht':'Zu viele Versuche')}assert(await p.locator('#rcI').isDisabled());await vor(31);await p.reload();await tip('730518');await offen();
+ await set();await p.tap('[data-a=lockoff]');await tip('730518');await offen();
  await p.setViewportSize({width:320,height:568});await set();await p.tap('[data-a=pinnew]');assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  assert.deepEqual(errs,[]);console.log('Sperre-Tests bestanden')}catch(e){console.error(e);process.exitCode=1}await b.close();srv.close();srv.closeAllConnections()});

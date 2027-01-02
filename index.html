@@ -186,14 +186,27 @@ const saveL=()=>{try{L?localStorage.setItem(LKEY,JSON.stringify(L)):localStorage
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))),unb=x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0)),rnd=n=>crypto.getRandomValues(new Uint8Array(n));
 async function pinHash(pin,salt,it){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveBits']);return b64(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:unb(salt),iterations:it},k,256))}
 const waitMs=()=>L?.until?Math.max(0,Math.min(MAXWAIT,L.until-Date.now())):0;
+/* Wiederherstellungscode: wird einmal gezeigt und vorab per E-Mail verschickt, hier bleibt nur ein Prüfwert */
+const ABC='23456789ABCDEFGHJKMNPQRSTUVWXYZ',cleanCode=x=>String(x||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+const newCode=()=>{let c='';while(c.length<12)for(const b of rnd(24))if(b<248&&c.length<12)c+=ABC[b%31];return c.match(/.{4}/g).join('-')};
+const maskMail=m=>{const[a,d]=m.split('@');return a.slice(0,2)+'…@'+d};
+const strikes=()=>{L.fails=(L.fails||0)+1;if(L.fails>=5)L.until=Date.now()+Math.min(MAXWAIT,3e4*2**(L.fails-5));saveL()};
+async function codeTry(){
+  const q=P;if(q?.m!=='code'||q.busy||waitMs())return;const c=cleanCode(q.code);
+  if(c.length!==12){q.err='Der Code hat 12 Zeichen';return drawPad()}
+  q.busy=true;let ok=null;try{ok=await pinHash(c,L.rec.salt,L.rec.it)===L.rec.hash}catch(e){}if(P!==q)return;q.busy=false;
+  if(ok)return pinPad('new',{rec:true});
+  if(ok===false){strikes();q.err='Dieser Code stimmt nicht. Gültig ist immer nur der neueste.'}else q.err='Das hat nicht geklappt, bitte noch einmal';drawPad()}
 const weakPin=p=>/^(\d)\1+$/.test(p)||'01234567890'.includes(p)||'09876543210'.includes(p);
 window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable?.().then(x=>{canFace=x;if(typeof U!=='undefined'&&U.v==='set')render()}).catch(()=>{});
 // P: offene PIN-Eingabe. m: open (entsperren), check (bestätigen), new, again, lost
 function pinPad(m,o={}){P={m,v:'',...o};drawPad()}
 function drawPad(){
   clearInterval(ptick);const e=document.querySelector('#lock');document.body.classList.toggle('cov',!!P||locked);if(!P){e.innerHTML='';return}
-  const w=P.m==='open'||P.m==='check'?waitMs():0,face=L?.cred&&(P.m==='open'||P.m==='check');
-  if(P.m==='lost'){e.innerHTML=`<div class="pad" role="dialog" aria-label="PIN vergessen"><h1>PIN vergessen?</h1><p>${L.cred?'Entsperre die App mit Face ID. Danach kannst du in den Einstellungen unter „PIN ändern“ eine neue PIN festlegen.':'Die PIN lässt sich nicht wiederherstellen. Du kannst die App nur leeren und danach deine Sicherung oder deine Kontoauszüge neu einspielen.'}</p>${P.sure?'<p role="alert"><b>Wirklich alle Buchungen, Kategorien und Budgets auf diesem Gerät löschen? Das lässt sich nicht rückgängig machen.</b></p><button class="btn main" style="width:100%" data-a="lostwipe">Ja, alles löschen</button>':`<button class="btn" style="width:100%;background:#fff" data-a="lostsure">Alle Daten löschen und Sperre entfernen</button>`}<button class="link" data-a="lostback">Zurück</button></div>`;return}
+  const w=['open','check','code'].includes(P.m)?waitMs():0,face=L?.cred&&(P.m==='open'||P.m==='check');
+  if(P.m==='lost'){e.innerHTML=`<div class="pad" role="dialog" aria-label="PIN vergessen"><h1>PIN vergessen?</h1><p>${L.rec?`Gib den Wiederherstellungscode ein, den du an ${esc(maskMail(L.rec.mail))} geschickt hast. Danach legst du eine neue PIN fest.`:L.cred?'Entsperre die App mit Face ID. Danach kannst du in den Einstellungen unter „PIN ändern“ eine neue PIN festlegen.':'Die PIN lässt sich nicht wiederherstellen. Du kannst die App nur leeren und danach deine Sicherung oder deine Kontoauszüge neu einspielen.'}</p>${L.rec&&!P.sure?'<button class="btn main" style="width:100%" data-a="code">Code aus E-Mail eingeben</button>':''}${P.sure?'<p role="alert"><b>Wirklich alle Buchungen, Kategorien und Budgets auf diesem Gerät löschen? Das lässt sich nicht rückgängig machen.</b></p><button class="btn main" style="width:100%" data-a="lostwipe">Ja, alles löschen</button>':`<button class="btn" style="width:100%;background:#fff" data-a="lostsure">Alle Daten löschen und Sperre entfernen</button>`}<button class="link" data-a="lostback">Zurück</button></div>`;return}
+  if(P.m==='code'){const t=Math.ceil(w/1000);e.innerHTML=`<div class="pad" role="dialog" aria-label="Wiederherstellungscode"><h1>Code aus deiner E-Mail</h1><p>Suche im Postfach ${esc(maskMail(L.rec.mail))} nach „Wiederherstellungscode Finanzplaner“.</p><input type="text" id="rcI" aria-label="Wiederherstellungscode" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="40" value="${esc(P.code||'')}" ${w?'disabled':''} style="text-align:center;letter-spacing:1px;width:100%"><p role="alert" style="font-weight:600;color:var(--fix)">${w?`Zu viele Versuche. Bitte warte ${t>=60?Math.ceil(t/60)+' Min.':t+' Sek.'}`:esc(P.err||'')}</p><button class="btn main" style="width:100%" data-a="codeok" ${w?'disabled':''}>Weiter</button><button class="link" data-a="lostback">Zurück</button></div>`;
+    if(w)ptick=setInterval(drawPad,1000);return}
   const T={open:'Mein Finanzplaner',check:'PIN eingeben',new:'Neue PIN festlegen',again:'PIN wiederholen'}[P.m],I={open:'Gib deine PIN ein',check:'Bitte bestätige zuerst deine aktuelle PIN',new:`Wähle ${PINLEN} Ziffern`,again:'Gib dieselbe PIN noch einmal ein'}[P.m];
   const t=Math.ceil(w/1000),msg=w?`Zu viele Versuche. Bitte warte ${t>=60?Math.ceil(t/60)+' Min.':t+' Sek.'}`:P.err||I,d=w||P.busy?'disabled':'';
   e.innerHTML=`<div class="pad" role="dialog" aria-label="${T}"><h1>${T}</h1><p role="status"${w||P.err?' style="font-weight:600;color:var(--fix)"':''}>${msg}</p><div class="dots" role="img" aria-label="${P.v.length} von ${PINLEN} Ziffern eingegeben">${Array.from({length:PINLEN},(_,i)=>`<i class="${i<P.v.length?'on':''}"></i>`).join('')}</div>
@@ -203,19 +216,24 @@ function drawPad(){
 function padOk(){const o=P;if(L){L.fails=0;L.until=0;saveL()}P=null;
   if(o.m==='open'){locked=false;drawPad();render()}else{drawPad();o.then?.()}}
 async function pinKey(n){
-  if(!P||P.busy||P.m==='lost'||(P.m==='open'||P.m==='check')&&waitMs())return;
+  if(!P||P.busy||P.m==='lost'||P.m==='code'||(P.m==='open'||P.m==='check')&&waitMs())return;
   const q=P;q.err='';q.v=(q.v+n).slice(0,PINLEN);if(q.v.length<PINLEN)return drawPad();
   q.busy=true;drawPad();const pin=q.v;
   try{
-    if(q.m==='new'){if(weakPin(pin)){q.err='Diese PIN ist zu leicht zu erraten';q.v=''}else return pinPad('again',{first:pin})}
-    else if(q.m==='again'){if(pin!==q.first)return pinPad('new',{err:'Die beiden PINs waren verschieden. Bitte noch einmal.'});
-      const salt=b64(rnd(16)),it=250000,hash=await pinHash(pin,salt,it),old=L;if(P!==q)return;L={after:60,cred:'',...L,salt,it,hash,fails:0,until:0};
-      if(!saveL()){L=old;P=null;drawPad();return toast('Die PIN konnte nicht gespeichert werden')}
-      P=null;drawPad();render();return toast(old?'PIN geändert':'App-Sperre ist an')}
+    if(q.m==='new'){if(weakPin(pin)){q.err='Diese PIN ist zu leicht zu erraten';q.v=''}else return pinPad('again',{first:pin,rec:q.rec})}
+    else if(q.m==='again'){if(pin!==q.first)return pinPad('new',{rec:q.rec,err:'Die beiden PINs waren verschieden. Bitte noch einmal.'});
+      const salt=b64(rnd(16)),it=250000,hash=await pinHash(pin,salt,it),old=L;if(P!==q)return;L={after:60,cred:'',...L,salt,it,hash,fails:0,until:0};if(q.rec)delete L.rec;
+      if(!saveL()){L=old;if(locked)return pinPad('open',{err:'Die PIN konnte nicht gespeichert werden'});P=null;drawPad();return toast('Die PIN konnte nicht gespeichert werden')}
+      P=null;if(q.rec)locked=false;drawPad();render();return toast(q.rec?'Neue PIN gilt. Der Code ist verbraucht, erstelle in den Einstellungen einen neuen.':old?'PIN geändert':'App-Sperre ist an')}
     else{const ok=await pinHash(pin,L.salt,L.it)===L.hash;if(P!==q)return;if(ok)return padOk();
-      L.fails=(L.fails||0)+1;if(L.fails>=5)L.until=Date.now()+Math.min(MAXWAIT,3e4*2**(L.fails-5));saveL();q.err='Falsche PIN, bitte noch einmal';q.v=''}
+      strikes();q.err='Falsche PIN, bitte noch einmal';q.v=''}
   }catch(e){q.err='Das hat nicht geklappt, bitte noch einmal';q.v=''}
   q.busy=false;if(P===q)drawPad()}
+async function recSave(){ // gilt ab dem Verschicken, damit kein Code im Postfach liegt, den die App nicht kennt
+  const h=U.sheet,m=(h.mail||'').trim();if(!/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(m)){h.err='Bitte gib eine gültige E-Mail-Adresse ein.';sheet();return false}
+  h.mail=m;h.err='';const salt=b64(rnd(16)),it=250000,old=L.rec;L.rec={mail:m,salt,it,hash:await pinHash(cleanCode(h.code),salt,it)};
+  if(!saveL()){L.rec=old;h.err='Der Code konnte nicht gespeichert werden.';sheet();return false}
+  h.ok=true;sheet();return true}
 async function faceAdd(){
   const c=await navigator.credentials.create({publicKey:{challenge:rnd(32),rp:{name:'Finanzplaner'},user:{id:rnd(16),name:'Finanzplaner',displayName:'Finanzplaner'},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required'},attestation:'none',timeout:6e4}});
   L.cred=b64(c.rawId);if(!saveL())throw 0}
@@ -464,8 +482,9 @@ function updBox(){
 function lockCard(){
   if(!L)return`<section class="card" id="lockC"><h2>App-Sperre</h2><p class="s" style="margin-bottom:10px">Die App öffnet sich dann nur noch mit deiner PIN${canFace?' oder mit Face ID':''}.</p><button class="btn main" style="width:100%" data-a="pinnew">PIN festlegen</button></section>`;
   return`<section class="card" id="lockC"><h2>App-Sperre ist an</h2>${canFace||L.cred?`<div class="accrow"><button role="switch" aria-checked="${!!L.cred}" data-a="facesw"><em aria-hidden="true"></em><span>Mit Face ID entsperren</span></button></div>`:''}
+  <p class="note" style="margin-top:8px">${L.rec?`Wiederherstellungscode für ${esc(maskMail(L.rec.mail))} ist eingerichtet.`:'Noch kein Wiederherstellungscode. Richte ihn ein, falls du deine PIN einmal vergisst.'}</p>
   <p style="margin:10px 0 6px">Sperren, wenn du die App verlässt</p><div class="seg" id="lockT">${[[0,'Sofort'],[60,'Nach 1 Min.'],[300,'Nach 5 Min.']].map(([n,t])=>`<button data-a="lockt" data-n="${n}" aria-pressed="${L.after===n}">${t}</button>`).join('')}</div>
-  <div style="margin-top:12px">${[['locknow','Jetzt sperren'],['pinnew','PIN ändern'],['lockoff','Sperre ausschalten']].map(([a,t])=>`<button class="go" data-a="${a}"><span>${t}</span><span aria-hidden="true">›</span></button>`).join('')}</div></section>`}
+  <div style="margin-top:12px">${[['locknow','Jetzt sperren'],['pinnew','PIN ändern'],['recnew',L.rec?'Neuen Code per E-Mail':'PIN per E-Mail wiederherstellen'],['lockoff','Sperre ausschalten']].map(([a,t])=>`<button class="go" data-a="${a}"><span>${t}</span><span aria-hidden="true">›</span></button>`).join('')}</div></section>`}
 const upload=()=>`<button class="up" data-a="csv"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 20h16"/></svg><b>Kontoauszüge hochladen</b><small>CSV von DKB und Trade Republic, auch mehrere auf einmal</small></button>`;
 const firstP=()=>S.txs.length?pOf(S.txs.reduce((m,t)=>t.d<m?t.d:m,'9999-12-31')):pOf(today());
 const months=()=>{const l=[];for(let p=pOf(today()),a=firstP();p>=a;p=shift(p,-1))l.push(p);return l};
@@ -705,6 +724,13 @@ function sheet(){if(locked)return;
     <label for="gC">Schon gespart (Stand heute)<input type="text" inputmode="decimal" id="gC" data-f="c" value="${esc(h.c||'')}" placeholder="0"></label>
     <label for="gM">Bis wann? (freiwillig)<input type="month" id="gM" data-f="m" value="${esc(h.m||'')}"></label>
     ${h.err?`<p role="alert" style="color:var(--fix);font-weight:600">${esc(h.err)}</p>`:''}<button class="btn main" data-a="okgoal">Speichern</button>${e?'<button class="btn" data-a="delgoal">Ziel löschen</button>':''}</div>`}
+  else if(h.k==='rec')dlg.innerHTML=`<div class="sh"><div class="r"><h2 style="margin:0">PIN per E-Mail wiederherstellen</h2><button class="ic" data-a="close" aria-label="Schließen">×</button></div>
+    <p>Schicke dir diesen Code jetzt zu. Falls du deine PIN einmal vergisst, findest du ihn in deinem Postfach.</p>
+    <label for="rM">Deine E-Mail-Adresse<input type="text" inputmode="email" id="rM" data-f="mail" autocomplete="email" autocapitalize="off" value="${esc(h.mail)}" placeholder="name@beispiel.de"></label>
+    <p class="note n" id="rC" style="text-align:center;font-size:22px;font-weight:700;letter-spacing:1px">${h.code}</p>
+    ${h.err?`<p role="alert" style="color:var(--fix);font-weight:600">${esc(h.err)}</p>`:''}${h.info?`<p role="status">${esc(h.info)}</p>`:''}
+    <button class="btn main" data-a="recmail">E-Mail mit Code öffnen</button><button class="btn" data-a="reccopy">Code kopieren</button>${h.ok?'<button class="btn" data-a="recdone">Fertig, E-Mail ist verschickt</button>':''}
+    <p class="s">Deine Mail-App öffnet sich mit dem fertigen Text. Tippe dort auf Senden. Die Adresse bleibt nur auf diesem Gerät gespeichert.</p></div>`
   else if(h.k==='wipe')dlg.innerHTML=`<div class="sh"><h2 style="margin:0">Wirklich alles löschen?</h2><p>Buchungen, Budgets und gelernte Händler werden aus diesem Browser entfernt.</p><button class="btn main" data-a="wipe2">Alles löschen</button><button class="btn" data-a="close">Abbrechen</button></div>`;
   if(!dlg.open)dlg.showModal();
 }
@@ -738,7 +764,7 @@ const end=e=>{if(!dr)return;const{c,dx,dy}=dr;dr=null;c.classList.add('go');c.qu
   if(e.type==='pointercancel')c.style.transform='';else if(-dy>90&&-dy>Math.abs(dx))fly('up');else if(Math.abs(dx)>80)fly(dx<0?'fix':'var');else c.style.transform=''};
 $('#app').addEventListener('pointerup',end);$('#app').addEventListener('pointercancel',end);
 dlg.addEventListener('keydown',e=>{const a={fC:'okcat',fB:'setbal'}[e.target.id];if(a&&e.key==='Enter'){e.preventDefault();A[a]()}});
-addEventListener('keydown',e=>{if(P){if(/^\d$/.test(e.key))pinKey(e.key);else if(e.key==='Backspace')A.pb();return}if(locked||U.v!=='swipe'||dlg.open||/INPUT/.test(e.target.tagName))return;const d={ArrowLeft:'fix',ArrowRight:'var',ArrowUp:'up'}[e.key];if(d){e.preventDefault();fly(d)}});
+addEventListener('keydown',e=>{if(P?.m==='code'){if(e.key==='Enter'){e.preventDefault();codeTry()}return}if(P){if(/^\d$/.test(e.key))pinKey(e.key);else if(e.key==='Backspace')A.pb();return}if(locked||U.v!=='swipe'||dlg.open||/INPUT/.test(e.target.tagName))return;const d={ArrowLeft:'fix',ArrowRight:'var',ArrowUp:'up'}[e.key];if(d){e.preventDefault();fly(d)}});
 
 /* ---------- Aktionen ---------- */
 const A={
@@ -770,7 +796,11 @@ const A={
   isdup(b){undo=JSON.stringify(S);const l=suspects().find(l=>l.some(t=>t.id===b.id));if(!l)return;const k=l.find(t=>t.src==='user'||t.note||t.title)||l[0];for(const t of l)if(t!==k){t.dup=2;t.of=k.id}standing();save();render();toast('Zählt jetzt nur einmal',true)},
   keep(b){undo=JSON.stringify(S);for(const t of suspects().find(l=>l.some(t=>t.id===b.id))||[])t.nd=1;save();render();toast('Alle zählen',true)},
   farbe(b){paint(b.n);try{localStorage.setItem(TKEY,b.n)}catch(e){}render();$(`[data-n="${b.n}"]`)?.focus({preventScroll:true})},
-  pk(b){pinKey(b.n)},pb(){if(P&&!P.busy&&P.v){P.v=P.v.slice(0,-1);drawPad()}},padx(){P=null;drawPad()},
+  pk(b){pinKey(b.n)},pb(){if(P&&!P.busy&&P.v){P.v=P.v.slice(0,-1);drawPad()}},padx(){if(locked)return pinPad('open');P=null;drawPad()},code(){if(L?.rec){pinPad('code');$('#rcI')?.focus()}},codeok(){codeTry()},
+  recnew(){pinPad('check',{then:()=>{U.sheet={k:'rec',mail:L.rec?.mail||'',code:newCode()};sheet()}})},
+  async recmail(){const h=U.sheet;if(!await recSave())return;picking=true;const t=`Mein Wiederherstellungscode für den Finanzplaner:\n\n${h.code}\n\nSo geht es: App öffnen, „PIN vergessen?“ antippen und den Code eingeben.`;location.href=`mailto:${encodeURIComponent(h.mail).replace('%40','@')}?subject=${encodeURIComponent('Wiederherstellungscode Finanzplaner')}&body=${encodeURIComponent(t)}`},
+  async reccopy(){const h=U.sheet,ok=navigator.clipboard?.writeText(h.code).then(()=>true,()=>false);if(!await recSave())return;h.info=await ok?'Code kopiert.':'Kopieren ging nicht. Bitte schreibe den Code ab.';sheet()},
+  recdone(){U.sheet=null;dlg.close();render();toast('Prüfe bitte, ob die E-Mail angekommen ist')},
   pinnew(){if(!crypto.subtle)return toast('Die Sperre geht nur in der App vom Startbildschirm');L?pinPad('check',{then:()=>pinPad('new')}):pinPad('new')},
   lockoff(){pinPad('check',{then:()=>{L=null;saveL();render();toast('App-Sperre ist aus')}})},
   lockt(b){L.after=+b.n;saveL();render()},locknow(){lockNow()},
@@ -813,7 +843,7 @@ const A={
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&/^(csv|bak|restore|backup|export)/.test(b.dataset.a))picking=true;if(b)A[b.dataset.a]?.(b.dataset)});
 document.addEventListener('toggle',e=>{const k=e.target.dataset?.k;if(k){if(e.target.open)U.op[k]=1;else delete U.op[k]}},true);
 $('#app').addEventListener('pointerover',e=>{if(e.pointerType==='mouse'&&$('#mid'))$('#mid').innerHTML=mid(e.target.dataset?.s||U.sel)});
-document.addEventListener('input',e=>{if(e.target.id==='q'){U.q=e.target.value;U.more=80;$('#res').innerHTML=results()}});
+document.addEventListener('input',e=>{if(e.target.id==='rcI'&&P)P.code=e.target.value;if(e.target.id==='q'){U.q=e.target.value;U.more=80;$('#res').innerHTML=results()}});
 async function loadFiles(fs){if(!fs.length)return;const before=JSON.stringify(S);
   try{const x=await Promise.all(fs.map(async f=>[f.name,decode(await f.arrayBuffer())])),r=importText(x);save();undo=before;U.v=r.offen?'swipe':'home';render(true);
     toast(`${r.neu} neu, ${r.auto} automatisch erkannt${r.dup?`, ${r.dup} doppelt und nicht mitgezählt`:''}${r.skip?`, ${r.skip} ausgelassen`:''}${r.bad.length?`. Nicht lesbar: ${r.bad.join(', ')}`:''}`,true)}
@@ -856,7 +886,7 @@ if(!window.claude&&location.protocol.startsWith('http')){
   navigator.serviceWorker?.register('sw.js').catch(()=>{});navigator.storage?.persist?.().catch(()=>{});
   const get=()=>fetch('./',{cache:'no-cache'}).then(r=>r.ok?r.text():null).then(t=>t&&hash(t)).catch(()=>null);
   let cur=null;get().then(h=>cur=h);
-  document.addEventListener('visibilitychange',async()=>{if(document.hidden)return;const h=await get();if(!h)return;if(cur&&h!==cur&&!dlg.open&&!P?.v)location.reload();cur??=h});
+  document.addEventListener('visibilitychange',async()=>{if(document.hidden)return;const h=await get();if(!h)return;if(cur&&h!==cur&&!dlg.open&&!P?.v&&!/code|new|again/.test(P?.m))location.reload();cur??=h});
 }
 window.claude?.use?.('downloads').then(x=>dl=x).catch(()=>{});
 }
