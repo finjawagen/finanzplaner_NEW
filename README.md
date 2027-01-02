@@ -10,4 +10,4 @@ Alle Finanzdaten bleiben im Browser des Geräts, hier liegt nur der App-Code.
 Schrift: Figtree, SIL Open Font License (`figtree-LICENSE.txt`).
 
 ## Angebote
-`angebote.js` holt einmal am Tag (GitHub Action „Angebote holen“) die Angebote von Aldi Nord und Aldi Süd in `angebote.json`. Die App vergleicht sie auf dem Gerät mit der Einkaufsliste.
+`angebote.js` holt einmal am Tag (GitHub Action „Angebote holen“) die Angebote von Aldi Süd in `angebote.json`. Die App vergleicht sie auf dem Gerät mit der Einkaufsliste.
