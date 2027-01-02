@@ -108,6 +108,15 @@ nav button{padding:0 3px;font-size:clamp(10px,2.8vw,13px)!important;white-space:
 .mk{position:relative;height:12px;margin-top:6px}.mk .bar{margin:0!important}.mk u{position:absolute;top:-3px;width:3px;height:18px;border-radius:2px;background:var(--ink);outline:2px solid #fff}
 select,input[type=month]{width:100%;min-height:48px;border-radius:12px;border:1.5px solid var(--edge);padding:8px 12px;background:#fff;font:inherit;font-weight:400;color:inherit}
 #tpS{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}#tpS button{padding-inline:4px;text-align:center;justify-content:center;font-size:15px}
+#lock{display:none;position:fixed;inset:0;z-index:50;background:var(--pink);overflow:auto;padding:calc(24px + env(safe-area-inset-top,0px)) 20px calc(20px + env(safe-area-inset-bottom,0px))}
+body.cov #lock{display:grid;place-items:center}body.cov #app,body.cov nav,body.cov #toast,body.cov dialog{visibility:hidden}
+.pad{width:100%;max-width:320px;text-align:center;display:grid;gap:18px;justify-items:center}
+.dots{display:flex;gap:16px;min-height:18px}.dots i{width:16px;height:16px;border-radius:50%;border:2px solid var(--fix)}.dots i.on{background:var(--fix)}
+.keys{display:grid;grid-template-columns:repeat(3,76px);gap:14px;justify-content:center}
+.keys button{height:76px;border-radius:50%;background:#fff;font-size:28px;font-weight:600;touch-action:manipulation;user-select:none;-webkit-user-select:none}.keys button:active{background:var(--soft)}.keys button.pl{background:none;font-size:16px}
+.keys button:disabled{opacity:.4}
+@media(max-height:640px){.pad{gap:12px}.keys{grid-template-columns:repeat(3,64px);gap:8px 14px}.keys button{height:64px}}
+#lockT{display:grid;grid-template-columns:.8fr 1fr 1fr;gap:6px}#lockT button{padding-inline:4px;font-size:15px;justify-content:center}
 #gear{border-radius:50%;background:#fff}
 .sws{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .sws button{display:grid;justify-items:center;gap:6px;padding:10px 4px;border-radius:16px;font-weight:600;font-size:15px;border:2px solid transparent}
@@ -126,6 +135,7 @@ select,input[type=month]{width:100%;min-height:48px;border-radius:12px;border:1.
 <nav aria-label="Hauptmenü"><div id="nav"></div></nav>
 <dialog id="dlg" aria-label="Details"></dialog>
 <div id="toast" role="status"></div>
+<div id="lock"></div>
 <input type="file" id="csvFile" class="hide" multiple>
 <input type="file" id="bakFile" class="hide" accept=".json,application/json">
 <script>
@@ -164,6 +174,60 @@ function paint(n){theme=THEMES[n]?n:'rosa';const t=THEMES[theme],r=document.docu
   r.setProperty('--inc',mix(t[5],t[1],.3));r.setProperty('--open',mix(t[4],'#ffffff',.45));r.setProperty('--edge',mix(t[4],'#ffffff',.65));
   const m=document.querySelector('meta[name=theme-color]');if(m)m.content=t[1]}
 try{paint(localStorage.getItem(TKEY))}catch(e){paint()}
+
+/* ---------- App-Sperre ----------
+   Eigener Speicherplatz, damit Import, Sicherung und Löschen die Sperre nicht berühren.
+   Gespeichert wird nur ein Prüfwert der PIN, nie die PIN selbst. Die Sperre schützt vor
+   neugierigen Blicken, sie verschlüsselt die Daten nicht zusätzlich. */
+const LKEY='finanzplaner.sperre',PINLEN=6,MAXWAIT=9e5;
+let L=null,locked=false,hidAt=0,picking=false,canFace=false,P=null,ptick;
+try{const o=JSON.parse(localStorage.getItem(LKEY));if(o?.hash&&o.salt){L=o;locked=true}}catch(e){}
+const saveL=()=>{try{L?localStorage.setItem(LKEY,JSON.stringify(L)):localStorage.removeItem(LKEY);return true}catch(e){return false}};
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))),unb=x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0)),rnd=n=>crypto.getRandomValues(new Uint8Array(n));
+async function pinHash(pin,salt,it){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveBits']);return b64(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:unb(salt),iterations:it},k,256))}
+const waitMs=()=>L?.until?Math.max(0,Math.min(MAXWAIT,L.until-Date.now())):0;
+const weakPin=p=>/^(\d)\1+$/.test(p)||'01234567890'.includes(p)||'09876543210'.includes(p);
+window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable?.().then(x=>{canFace=x;if(typeof U!=='undefined'&&U.v==='set')render()}).catch(()=>{});
+// P: offene PIN-Eingabe. m: open (entsperren), check (bestätigen), new, again, lost
+function pinPad(m,o={}){P={m,v:'',...o};drawPad()}
+function drawPad(){
+  clearInterval(ptick);const e=document.querySelector('#lock');document.body.classList.toggle('cov',!!P||locked);if(!P){e.innerHTML='';return}
+  const w=P.m==='open'||P.m==='check'?waitMs():0,face=L?.cred&&(P.m==='open'||P.m==='check');
+  if(P.m==='lost'){e.innerHTML=`<div class="pad" role="dialog" aria-label="PIN vergessen"><h1>PIN vergessen?</h1><p>${L.cred?'Entsperre die App mit Face ID. Danach kannst du in den Einstellungen unter „PIN ändern“ eine neue PIN festlegen.':'Die PIN lässt sich nicht wiederherstellen. Du kannst die App nur leeren und danach deine Sicherung oder deine Kontoauszüge neu einspielen.'}</p>${P.sure?'<p role="alert"><b>Wirklich alle Buchungen, Kategorien und Budgets auf diesem Gerät löschen? Das lässt sich nicht rückgängig machen.</b></p><button class="btn main" style="width:100%" data-a="lostwipe">Ja, alles löschen</button>':`<button class="btn" style="width:100%;background:#fff" data-a="lostsure">Alle Daten löschen und Sperre entfernen</button>`}<button class="link" data-a="lostback">Zurück</button></div>`;return}
+  const T={open:'Mein Finanzplaner',check:'PIN eingeben',new:'Neue PIN festlegen',again:'PIN wiederholen'}[P.m],I={open:'Gib deine PIN ein',check:'Bitte bestätige zuerst deine aktuelle PIN',new:`Wähle ${PINLEN} Ziffern`,again:'Gib dieselbe PIN noch einmal ein'}[P.m];
+  const t=Math.ceil(w/1000),msg=w?`Zu viele Versuche. Bitte warte ${t>=60?Math.ceil(t/60)+' Min.':t+' Sek.'}`:P.err||I,d=w||P.busy?'disabled':'';
+  e.innerHTML=`<div class="pad" role="dialog" aria-label="${T}"><h1>${T}</h1><p role="status"${w||P.err?' style="font-weight:600;color:var(--fix)"':''}>${msg}</p><div class="dots" role="img" aria-label="${P.v.length} von ${PINLEN} Ziffern eingegeben">${Array.from({length:PINLEN},(_,i)=>`<i class="${i<P.v.length?'on':''}"></i>`).join('')}</div>
+  <div class="keys">${[1,2,3,4,5,6,7,8,9].map(n=>`<button data-a="pk" data-n="${n}" ${d}>${n}</button>`).join('')}${face?'<button class="pl" data-a="face">Face ID</button>':'<span></span>'}<button data-a="pk" data-n="0" ${d}>0</button><button class="pl" data-a="pb" aria-label="Letzte Ziffer löschen" ${d}>⌫</button></div>
+  ${P.m==='open'?'<button class="link" data-a="lost">PIN vergessen?</button>':'<button class="link" data-a="padx">Abbrechen</button>'}</div>`;
+  if(w)ptick=setInterval(()=>{if(waitMs()<=0||P)drawPad()},1000)}
+function padOk(){const o=P;if(L){L.fails=0;L.until=0;saveL()}P=null;
+  if(o.m==='open'){locked=false;drawPad();render()}else{drawPad();o.then?.()}}
+async function pinKey(n){
+  if(!P||P.busy||P.m==='lost'||(P.m==='open'||P.m==='check')&&waitMs())return;
+  const q=P;q.err='';q.v=(q.v+n).slice(0,PINLEN);if(q.v.length<PINLEN)return drawPad();
+  q.busy=true;drawPad();const pin=q.v;
+  try{
+    if(q.m==='new'){if(weakPin(pin)){q.err='Diese PIN ist zu leicht zu erraten';q.v=''}else return pinPad('again',{first:pin})}
+    else if(q.m==='again'){if(pin!==q.first)return pinPad('new',{err:'Die beiden PINs waren verschieden. Bitte noch einmal.'});
+      const salt=b64(rnd(16)),it=250000,hash=await pinHash(pin,salt,it),old=L;if(P!==q)return;L={after:60,cred:'',...L,salt,it,hash,fails:0,until:0};
+      if(!saveL()){L=old;P=null;drawPad();return toast('Die PIN konnte nicht gespeichert werden')}
+      P=null;drawPad();render();return toast(old?'PIN geändert':'App-Sperre ist an')}
+    else{const ok=await pinHash(pin,L.salt,L.it)===L.hash;if(P!==q)return;if(ok)return padOk();
+      L.fails=(L.fails||0)+1;if(L.fails>=5)L.until=Date.now()+Math.min(MAXWAIT,3e4*2**(L.fails-5));saveL();q.err='Falsche PIN, bitte noch einmal';q.v=''}
+  }catch(e){q.err='Das hat nicht geklappt, bitte noch einmal';q.v=''}
+  q.busy=false;if(P===q)drawPad()}
+async function faceAdd(){
+  const c=await navigator.credentials.create({publicKey:{challenge:rnd(32),rp:{name:'Finanzplaner'},user:{id:rnd(16),name:'Finanzplaner',displayName:'Finanzplaner'},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required'},attestation:'none',timeout:6e4}});
+  L.cred=b64(c.rawId);if(!saveL())throw 0}
+async function faceCheck(){
+  const ch=rnd(32),c=await navigator.credentials.get({publicKey:{challenge:ch,allowCredentials:[{type:'public-key',id:unb(L.cred)}],userVerification:'required',timeout:6e4}});
+  const d=JSON.parse(new TextDecoder().decode(c.response.clientDataJSON)),f=new Uint8Array(c.response.authenticatorData)[32];
+  return d.type==='webauthn.get'&&d.challenge===b64(ch).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')&&b64(c.rawId)===L.cred&&(f&5)===5} // anwesend und Person geprüft
+function lockNow(){if(!L)return;locked=true;if(dlg.open)dlg.close();$('#toast').style.display='none';$('#app').innerHTML='';pinPad('open')}
+document.addEventListener('visibilitychange',()=>{if(!L||locked)return;
+  if(document.hidden){hidAt=Date.now();document.body.classList.add('cov');return}
+  const g=hidAt?Date.now()-hidAt:0,max=(picking?Math.max(300,L.after):L.after)*1000;picking=false;
+  if(hidAt&&(g<0||g>=max)){hidAt=0;lockNow()}else{hidAt=0;drawPad()}});
 
 /* ---------- Hilfen ---------- */
 const $=s=>document.querySelector(s);
@@ -397,6 +461,11 @@ function updBox(){
   const l=accs();if(!l.length||S.demo)return'';
   const mx=Math.max(0,...l.map(a=>+a.up||0)),last=id=>live().reduce((m,t)=>t.a===id&&t.d>m?t.d:m,'');
   return`<details class="card" id="upd" data-k="up|x" ${U.op['up|x']?'open':''} style="padding-block:6px;border:0"><summary><span><small>Zuletzt aktualisiert</small><br><b>${mx?whenUp(mx):'noch nicht gemerkt'}</b><br><small style="text-decoration:underline">Pro Konto ansehen</small></span></summary><div>${l.map(a=>{const d=last(a.id);return`<div style="padding:8px 0;border-top:1px solid var(--line)">${sq(a.id)} <b>${esc(a.name)}</b><br><small>${a.up?`Hochgeladen ${whenUp(+a.up)}`:'Datum wird ab dem nächsten Hochladen gemerkt'}${d?`<br>Letzte Buchung vom ${dmy(d)}`:''}</small></div>`}).join('')}</div></details>`}
+function lockCard(){
+  if(!L)return`<section class="card" id="lockC"><h2>App-Sperre</h2><p class="s" style="margin-bottom:10px">Die App öffnet sich dann nur noch mit deiner PIN${canFace?' oder mit Face ID':''}.</p><button class="btn main" style="width:100%" data-a="pinnew">PIN festlegen</button></section>`;
+  return`<section class="card" id="lockC"><h2>App-Sperre ist an</h2>${canFace||L.cred?`<div class="accrow"><button role="switch" aria-checked="${!!L.cred}" data-a="facesw"><em aria-hidden="true"></em><span>Mit Face ID entsperren</span></button></div>`:''}
+  <p style="margin:10px 0 6px">Sperren, wenn du die App verlässt</p><div class="seg" id="lockT">${[[0,'Sofort'],[60,'Nach 1 Min.'],[300,'Nach 5 Min.']].map(([n,t])=>`<button data-a="lockt" data-n="${n}" aria-pressed="${L.after===n}">${t}</button>`).join('')}</div>
+  <div style="margin-top:12px">${[['locknow','Jetzt sperren'],['pinnew','PIN ändern'],['lockoff','Sperre ausschalten']].map(([a,t])=>`<button class="go" data-a="${a}"><span>${t}</span><span aria-hidden="true">›</span></button>`).join('')}</div></section>`}
 const upload=()=>`<button class="up" data-a="csv"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 20h16"/></svg><b>Kontoauszüge hochladen</b><small>CSV von DKB und Trade Republic, auch mehrere auf einmal</small></button>`;
 const firstP=()=>S.txs.length?pOf(S.txs.reduce((m,t)=>t.d<m?t.d:m,'9999-12-31')):pOf(today());
 const months=()=>{const l=[];for(let p=pOf(today()),a=firstP();p>=a;p=shift(p,-1))l.push(p);return l};
@@ -590,6 +659,7 @@ dups(){const d=S.txs.filter(t=>t.dup).sort((a,b)=>a.dup-b.dup||byDate(a,b)),neu=
   ${!d.length&&!sus.length?'<section class="card">Keine doppelten Buchungen. Jeder Upload wird automatisch geprüft.</section>':''}`},
 set(){return`<div class="r top"><button class="ic" data-a="go" data-v="home" aria-label="Zurück" style="background:#fff">‹</button><h1 style="flex:1">Einstellungen</h1></div>
   <section class="card"><h2>Farbe</h2><p class="s" style="margin-bottom:10px">Die Farbe gilt sofort in der ganzen App.</p><div class="sws">${Object.entries(THEMES).map(([k,t])=>`<button data-a="farbe" data-n="${k}" aria-pressed="${theme===k}"><i style="background:${t[1]};color:${t[5]}" aria-hidden="true">${theme===k?'✓':''}</i>${t[0]}</button>`).join('')}</div></section>
+  ${lockCard()}
   <section class="card"><h2>Daten</h2>${[['data','Import, Sicherung und gelernte Händler'],['sos','Daueraufträge und Budgets'],['dups','Doppelte Buchungen']].map(([v,t])=>`<button class="go" data-a="go" data-v="${v}"><span>${t}</span><span aria-hidden="true">›</span></button>`).join('')}</section>`},
 data(){return`<div class="r top"><button class="ic" data-a="go" data-v="set" aria-label="Zurück" style="background:#fff">‹</button><h1 style="flex:1">Import und Daten</h1></div>
   <section class="card" style="display:grid;gap:12px"><h2 style="margin:0">Kontoauszug importieren</h2><p><b>DKB:</b> Im Online-Banking beim Konto die Umsätze als CSV exportieren.</p><p><b>Trade Republic:</b> In der App unter Profil, Kontoauszüge, Transaktionsexport.</p>${upload()}<small>Doppelte Buchungen werden erkannt und zählen nicht mit. Zeiträume dürfen sich also überschneiden.</small><button class="btn" data-a="go" data-v="dups">Doppelte Buchungen ansehen</button></section>
@@ -600,7 +670,7 @@ data(){return`<div class="r top"><button class="ic" data-a="go" data-v="set" ari
 };
 function results(){const q=(U.q||'').toLowerCase().trim();const l=live().filter(t=>!q||[title(t),t.p,t.u,t.note,catName(t.cat),S.accs[t.a]?.name].join(' ').toLowerCase().includes(q)).sort(byDate),m=U.more||80;return list(l.slice(0,m),'Nichts gefunden.')+(l.length>m?'<button class="btn" style="width:100%" data-a="more">Mehr anzeigen</button>':'')}
 const NAV=[['home','Start','M4 11 12 4l8 7v9H4z'],['swipe','Zuordnen','M7 8 3 12l4 4M17 8l4 4-4 4M3 12h18'],['list','Buchungen','M4 6h16M4 12h16M4 18h10'],['dash','Dashboard','M12 3a9 9 0 1 0 9 9h-9zM16 3.500A9 9 0 0 1 20.500 8H16z'],['plan','Planung','M5 20V10M12 20V4M19 20v-7'],['save','Sparen','M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 12h.01'],['info','Infos','M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5M12 8h.01']];
-function render(top){
+function render(top){if(locked)return;
   syncCats();
   const w=storeOk?'':'<p class="note" role="alert">Dieser Browser speichert gerade nichts. Sichere deine Daten, bevor du die Seite schließt.</p>';
   $('#app').innerHTML=w+V[U.v]();const n=pend().length;
@@ -613,7 +683,7 @@ let tt;function toast(m,u){const e=$('#toast');e.innerHTML=`<span>${esc(m)}</spa
 const dlg=$('#dlg');
 function openTx(id,g,deck){const t=S.txs.find(x=>x.id===id);if(!t)return;U.sheet={k:'tx',id,deck,g:g||(t.cat?.startsWith('var')?'var':'fix'),title:title(t),note:t.note||'',ask:!!S.ask[t.k],so:isSO(t),sal:isSal(t)};sheet()}
 const catForm=h=>`<div style="display:grid;gap:10px;margin-bottom:12px"><label for="fC">Name der neuen ${h.k==='man'?'Unterkategorie':'Kategorie'}<input type="text" id="fC" data-f="cat" maxlength="30" value="${esc(h.cat||'')}" placeholder="z. B. ${h.k==='man'||h.g==='fix'?'Hochzeit':'Reisen'}"></label>${h.k==='man'?'':`<label for="fP">Gehört zu<select id="fP" data-f="par"><option value="">Eigene Hauptkategorie</option>${Object.keys(CATS[h.g]).map(c=>`<option value="${esc(c)}" ${h.par===c?'selected':''}>${esc(c)}</option>`).join('')}</select></label>`}${h.err?`<p role="alert" style="color:var(--fix);font-weight:600">${esc(h.err)}</p>`:''}<button class="btn main" data-a="okcat">${h.k==='tx'?'Hinzufügen und zuordnen':'Hinzufügen'}</button></div>`;
-function sheet(){
+function sheet(){if(locked)return;
   const h=U.sheet;if(!h){if(dlg.open)dlg.close();return}
   if(h.k==='tx'){const t=S.txs.find(x=>x.id===h.id);if(!t){U.sheet=null;return}
     const chip=(c,n)=>`<button data-a="cat" data-c="${esc(c)}" aria-pressed="${t.cat===c}">${esc(n)}</button>`,C=CATS[h.g],flat=Object.keys(C).filter(c=>!C[c].length);
@@ -668,7 +738,7 @@ const end=e=>{if(!dr)return;const{c,dx,dy}=dr;dr=null;c.classList.add('go');c.qu
   if(e.type==='pointercancel')c.style.transform='';else if(-dy>90&&-dy>Math.abs(dx))fly('up');else if(Math.abs(dx)>80)fly(dx<0?'fix':'var');else c.style.transform=''};
 $('#app').addEventListener('pointerup',end);$('#app').addEventListener('pointercancel',end);
 dlg.addEventListener('keydown',e=>{const a={fC:'okcat',fB:'setbal'}[e.target.id];if(a&&e.key==='Enter'){e.preventDefault();A[a]()}});
-addEventListener('keydown',e=>{if(U.v!=='swipe'||dlg.open||/INPUT/.test(e.target.tagName))return;const d={ArrowLeft:'fix',ArrowRight:'var',ArrowUp:'up'}[e.key];if(d){e.preventDefault();fly(d)}});
+addEventListener('keydown',e=>{if(P){if(/^\d$/.test(e.key))pinKey(e.key);else if(e.key==='Backspace')A.pb();return}if(locked||U.v!=='swipe'||dlg.open||/INPUT/.test(e.target.tagName))return;const d={ArrowLeft:'fix',ArrowRight:'var',ArrowUp:'up'}[e.key];if(d){e.preventDefault();fly(d)}});
 
 /* ---------- Aktionen ---------- */
 const A={
@@ -700,6 +770,15 @@ const A={
   isdup(b){undo=JSON.stringify(S);const l=suspects().find(l=>l.some(t=>t.id===b.id));if(!l)return;const k=l.find(t=>t.src==='user'||t.note||t.title)||l[0];for(const t of l)if(t!==k){t.dup=2;t.of=k.id}standing();save();render();toast('Zählt jetzt nur einmal',true)},
   keep(b){undo=JSON.stringify(S);for(const t of suspects().find(l=>l.some(t=>t.id===b.id))||[])t.nd=1;save();render();toast('Alle zählen',true)},
   farbe(b){paint(b.n);try{localStorage.setItem(TKEY,b.n)}catch(e){}render();$(`[data-n="${b.n}"]`)?.focus({preventScroll:true})},
+  pk(b){pinKey(b.n)},pb(){if(P&&!P.busy&&P.v){P.v=P.v.slice(0,-1);drawPad()}},padx(){P=null;drawPad()},
+  pinnew(){if(!crypto.subtle)return toast('Die Sperre geht nur in der App vom Startbildschirm');L?pinPad('check',{then:()=>pinPad('new')}):pinPad('new')},
+  lockoff(){pinPad('check',{then:()=>{L=null;saveL();render();toast('App-Sperre ist aus')}})},
+  lockt(b){L.after=+b.n;saveL();render()},locknow(){lockNow()},
+  async facesw(){if(L.cred){L.cred='';saveL();render();return toast('Face ID ist aus, deine PIN gilt weiter')}
+    picking=true;try{await faceAdd();render();toast('Face ID ist an')}catch(e){toast('Face ID wurde nicht eingerichtet. Deine PIN gilt weiter.')}},
+  async face(){const q=P;if(!q||q.busy)return;q.busy=true;let ok=false;try{ok=await faceCheck()}catch(e){}q.busy=false;if(P!==q)return;if(ok)return padOk();q.err='Face ID hat nicht geklappt. Nutze deine PIN.';drawPad()},
+  lost(){pinPad('lost')},lostback(){pinPad('open')},lostsure(){P.sure=true;drawPad()},
+  lostwipe(){if(P?.m!=='lost'||!P.sure)return;localStorage.removeItem(KEY);L=null;saveL();location.reload()},
   tp(b){U.tp=+b.n;render()},
   noabo(b){undo=JSON.stringify(S);S.noabo[b.id]=1;save();render();toast('Ausgeblendet',true)},
   allabo(){S.noabo={};save();render()},
@@ -731,7 +810,7 @@ const A={
   noask(b){undo=JSON.stringify(S);S.ask[b.id]=false;save();render();toast('Entfernt',true)},
   wipe(){U.sheet={k:'wipe'};sheet()},wipe2(){S=fresh();save();U.sheet=null;dlg.close();U.v='home';render(true)}
 };
-document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)A[b.dataset.a]?.(b.dataset)});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&/^(csv|bak|restore|backup|export)/.test(b.dataset.a))picking=true;if(b)A[b.dataset.a]?.(b.dataset)});
 document.addEventListener('toggle',e=>{const k=e.target.dataset?.k;if(k){if(e.target.open)U.op[k]=1;else delete U.op[k]}},true);
 $('#app').addEventListener('pointerover',e=>{if(e.pointerType==='mouse'&&$('#mid'))$('#mid').innerHTML=mid(e.target.dataset?.s||U.sel)});
 document.addEventListener('input',e=>{if(e.target.id==='q'){U.q=e.target.value;U.more=80;$('#res').innerHTML=results()}});
@@ -768,6 +847,7 @@ function boot(d){
   if(S)load(S);else demo();
   U.p=pOf(today());
   if(d?.U&&V[d.U.v])U={...U,...d.U};
+  if(locked)pinPad('open');
   render();if(U.sheet)sheet();
 }
 window.claude?.hot?.snapshot?.(()=>({U}));
@@ -776,7 +856,7 @@ if(!window.claude&&location.protocol.startsWith('http')){
   navigator.serviceWorker?.register('sw.js').catch(()=>{});navigator.storage?.persist?.().catch(()=>{});
   const get=()=>fetch('./',{cache:'no-cache'}).then(r=>r.ok?r.text():null).then(t=>t&&hash(t)).catch(()=>null);
   let cur=null;get().then(h=>cur=h);
-  document.addEventListener('visibilitychange',async()=>{if(document.hidden)return;const h=await get();if(!h)return;if(cur&&h!==cur&&!dlg.open)location.reload();cur??=h});
+  document.addEventListener('visibilitychange',async()=>{if(document.hidden)return;const h=await get();if(!h)return;if(cur&&h!==cur&&!dlg.open&&!P?.v)location.reload();cur??=h});
 }
 window.claude?.use?.('downloads').then(x=>dl=x).catch(()=>{});
 }
