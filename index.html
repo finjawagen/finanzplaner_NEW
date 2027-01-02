@@ -932,7 +932,7 @@ function parseIng(l){
   if(!m){const x=l.replace(/^(etwas|n\.\s*B\.|nach Belieben|evtl\.?)\s+/i,'');return{a:null,u:'',n:x}}
   let rest=m[2],u='';const w=rest.match(/^((?:kl\.?|gr\.?)\s+)?([^\s,]+)\s*(.*)$/i);
   if(w&&unitOf(w[2])){u=unitOf(w[2]);rest=w[3]}
-  return{a:qty(m[1]),u,n:rest.trim()}}
+  return{a:qty(m[1]),u,n:rest.replace(/^[\s,]+/,'').trim()}}
 /* Rezepttext, wie man ihn von einer Webseite kopiert */
 function parseRecipe(txt){
   const L=String(txt).replace(/\r/g,'').split('\n').map(x=>x.replace(/[\t\u00a0]+/g,' ').trim()).filter(Boolean),d={n:'',por:4,ing:[],st:'',url:''};
@@ -944,6 +944,29 @@ function parseRecipe(txt){
   if(zi>=0){d.n=L.slice(0,zi).find(x=>!noise(x)&&!/^(startseite|rezepte|menü)$/i.test(x))||'';ings(L.slice(zi+1,zb<0?undefined:zb));if(zb>=0)d.st=L.slice(zb+1).filter(x=>!noise(x)).join('\n\n')}
   else{const a=[],r=[];for(let i=0;i<L.length;i++){const x=L[i];if(noise(x))continue;if(amt(x)&&L[i+1]){a.push(x,L[++i])}else if(x.length<70&&parseIng(x).a!=null&&!/^\d+\.\s/.test(x))a.push(x);else r.push(x)}ings(a);d.n=r[0]&&r[0].length<90?r.shift():'';d.st=r.join('\n\n')}
   return d}
+/* Für den iPhone-Kurzbefehl: liest die Rezeptdaten, die eine Rezeptseite für Suchmaschinen mitliefert */
+const SCRIPT=`var r=null;
+function suche(x){
+  if(!x||typeof x!=="object"||r)return;
+  if(Array.isArray(x)){x.forEach(suche);return}
+  if([].concat(x["@type"]).indexOf("Recipe")>=0){r=x;return}
+  suche(x["@graph"]);suche(x.mainEntity);
+}
+document.querySelectorAll('script[type="application/ld+json"]').forEach(function(s){
+  try{suche(JSON.parse(s.textContent))}catch(e){}
+});
+function schritte(x){
+  if(!x)return [];
+  if(typeof x==="string")return [x];
+  if(Array.isArray(x))return [].concat.apply([],x.map(schritte));
+  return x.itemListElement?schritte(x.itemListElement):[x.text||x.name||""];
+}
+completion(r?JSON.stringify({rezept:1,name:r.name,portionen:String([].concat(r.recipeYield||"")[0]),zutaten:[].concat(r.recipeIngredient||[]),schritte:schritte(r.recipeInstructions),url:location.href.split(/[?#]/)[0]}):document.body.innerText);`;
+const plain=x=>{const t=document.createElement('textarea');t.innerHTML=String(x??'').replace(/<br\s*\/?>/gi,'\n').replace(/<[^>]*>/g,'');return t.value.replace(/\u00a0/g,' ').trim()};
+function fromShortcut(t){
+  let o;try{o=JSON.parse(t)}catch(e){return null}if(!o||o.rezept!==1||!Array.isArray(o.zutaten))return null;
+  return{n:plain(o.name).slice(0,120),por:Math.min(99,Math.max(1,+(String(o.portionen).match(/\d+/)||[4])[0]||4)),ing:o.zutaten.map(x=>parseIng(plain(x))).filter(x=>x.n),
+    st:(Array.isArray(o.schritte)?o.schritte:[]).map(plain).filter(Boolean).join('\n\n'),url:/^https:\/\//.test(o.url||'')?o.url:''}}
 /* Antwort der Chefkoch-Schnittstelle */
 function fromChefkoch(o,url){
   const ing=(o.ingredientGroups||[]).flatMap(g=>g.ingredients||[]).map(x=>{const u=String(x.unit||'').trim(),k=unitOf(u);return{a:+x.amount>0?+x.amount:null,u:k,n:[!k&&u&&!/^n\. ?B\.$|^etwas$/i.test(u)?u:'',x.name,String(x.usageInfo||'').replace(/^,\s*/,', ')].filter(Boolean).join(' ').replace(/ ,/g,',')}}).filter(x=>x.n);
@@ -986,8 +1009,10 @@ redit(){const d=F.draft??={n:'',por:2,ing:[{a:'',u:'g',n:''}],st:'',url:''};retu
   <section class="card"><label>Zubereitung<textarea data-r="st" rows="8" placeholder="Schritte eintippen">${esc(d.st)}</textarea></label></section>
   ${U.rerr?`<p class="note" role="alert"><b>${esc(U.rerr)}</b></p>`:''}<button class="btn main" data-a="recsave">Rezept speichern</button><button class="link" data-a="recdrop">Verwerfen</button>`},
 rimp(){return`<div class="r top">${back('rec')}<h1 style="flex:1">Aus Chefkoch</h1></div>
-  <section class="card" style="display:grid;gap:12px"><h2 style="margin:0">Mit Link</h2><label>Link zum Rezept<input type="text" inputmode="url" id="ckU" autocapitalize="off" autocomplete="off" value="${esc(U.ckU||'')}" placeholder="https://www.chefkoch.de/rezepte/…"></label>${U.ckE?`<p role="alert" style="font-weight:600;color:var(--fix)">${esc(U.ckE)}</p>`:''}<button class="btn main" data-a="ckget" ${U.ckB?'disabled':''}>${U.ckB?'Wird geladen …':'Rezept holen'}</button></section>
+  <section class="card" style="display:grid;gap:12px" id="ckK"><h2 style="margin:0">Mit Kurzbefehl</h2><p class="s">Auf der Rezeptseite in Safari den Kurzbefehl starten, dann hier einfügen.</p><button class="btn main" data-a="ckpaste">Rezept einfügen</button>
+  <details data-k="kb|x" ${U.op['kb|x']?'open':''}><summary><span style="font-weight:600;text-decoration:underline">Kurzbefehl einmalig einrichten</span></summary><div><ol style="padding-left:20px;margin:8px 0;display:grid;gap:8px"><li>Tippe hier unten auf „Skript kopieren“.</li><li>Öffne die App „Kurzbefehle“ und tippe auf +. Nenne ihn „Rezept holen“.</li><li>Suche die Aktion „JavaScript auf Webseite ausführen“ und füge sie hinzu. Lösche den Text darin und füge das Skript ein.</li><li>Füge darunter die Aktion „In Zwischenablage kopieren“ hinzu.</li><li>Öffne die Details des Kurzbefehls (i-Symbol) und schalte „Im Share-Sheet anzeigen“ ein. Lass als Eingabe nur „Safari-Webseiten“ an.</li><li>Erlaube in den iPhone-Einstellungen bei „Kurzbefehle“ unter „Erweitert“ das Ausführen von Skripten.</li></ol><button class="btn" style="width:100%" data-a="ckscript">Skript kopieren</button></div></details></section>
   <section class="card" style="display:grid;gap:12px"><h2 style="margin:0">Mit kopiertem Text</h2><p class="s">Markiere auf der Rezeptseite alles vom Titel bis zum Ende der Zubereitung, kopiere es und füge es hier ein.</p><label>Rezepttext<textarea id="ckT" rows="8" placeholder="Hier einfügen">${esc(U.ckT||'')}</textarea></label>${U.ckE2?`<p role="alert" style="font-weight:600;color:var(--fix)">${esc(U.ckE2)}</p>`:''}<button class="btn" data-a="cktext">Text übernehmen</button></section>
+  <section class="card" style="display:grid;gap:12px"><h2 style="margin:0">Mit Link</h2><label>Link zum Rezept<input type="text" inputmode="url" id="ckU" autocapitalize="off" autocomplete="off" value="${esc(U.ckU||'')}" placeholder="https://www.chefkoch.de/rezepte/…"></label>${U.ckE?`<p role="alert" style="font-weight:600;color:var(--fix)">${esc(U.ckE)}</p>`:''}<button class="btn main" data-a="ckget" ${U.ckB?'disabled':''}>${U.ckB?'Wird geladen …':'Rezept holen'}</button></section>
   <p class="s">Vor dem Speichern kannst du alles prüfen und ändern.</p>`},
 shop(){const w=weekOf(),l=shopping(w),own=F.items,row=(x,own)=>`<div class="chk"><button role="checkbox" aria-checked="${!!x.ok}" data-a="${own?'itok':'shok'}" data-id="${esc(own?x.id:x.k)}"><i aria-hidden="true">${x.ok?'✓':''}</i><span><b>${esc(x.n)}</b>${x.txt?` <span class="n">${esc(x.txt)}</span>`:''}${own?'':`<br><small>für ${esc(x.src.join(', '))}</small>`}</span></button>${own?`<button class="ic" data-a="itdel" data-id="${x.id}" aria-label="${esc(x.n)} entfernen">×</button>`:''}</div>`;
   const o=own.map(x=>({...x,txt:x.a!=null?showQ(...(x.u?base(x.a,x.u):[x.a,''])):''})),done=[...l.filter(x=>x.ok).map(x=>row(x)),...o.filter(x=>x.ok).map(x=>row(x,1))];
@@ -1032,7 +1057,10 @@ const FA={
     U.ckB=true;U.ckE='';render();const url='https://www.chefkoch.de/rezepte/'+m[1]+'/';let d=null;
     try{const r=await fetch('https://api.chefkoch.de/v2/recipes/'+m[1],{credentials:'omit',referrerPolicy:'no-referrer'});if(!r.ok)throw 0;d=fromChefkoch(await r.json(),url)}catch(e){}
     U.ckB=false;if(d)return openDraft(d);U.ckE='Das Rezept ließ sich nicht direkt holen. Nutze bitte unten den kopierten Text.';if(U.v==='rimp')render()},
-  cktext(){const d=parseRecipe(U.ckT||'');if(!d.ing.length){U.ckE2='Ich finde darin keine Zutaten. Kopiere bitte auch die Zutatenliste mit.';return render()}U.ckE2='';if(!d.url&&/chefkoch\.de\/rezepte\//.test(U.ckU||''))d.url=U.ckU.match(/^\s*(https:\/\/\S+)/)?.[1]||'';openDraft(d)},
+  async ckpaste(){let t='';try{t=await navigator.clipboard.readText()}catch(e){return toast('Einfügen ging nicht. Füge den Text unten bei „Rezepttext“ ein.')}
+    if(!t.trim())return toast('In der Zwischenablage ist noch kein Rezept');U.ckT=t;FA.cktext()},
+  async ckscript(){try{await navigator.clipboard.writeText(SCRIPT);toast('Skript kopiert')}catch(e){toast('Kopieren ging nicht')}},
+  cktext(){const d=fromShortcut(U.ckT||'')||parseRecipe(U.ckT||'');if(!d.ing.length){U.ckE2='Ich finde darin keine Zutaten. Kopiere bitte auch die Zutatenliste mit.';return render()}U.ckE2='';if(!d.url&&/chefkoch\.de\/rezepte\//.test(U.ckU||''))d.url=U.ckU.match(/^\s*(https:\/\/\S+)/)?.[1]||'';openDraft(d)},
   shok(b){const w=weekOf(),x=shopping(w).find(x=>x.k===b.id);if(!x)return;const o=F.ok[w]??={};if(x.ok)delete o[x.k];else o[x.k]={...x.q};saveF();render()},
   itadd(){addItem()},itok(b){const x=F.items.find(x=>x.id===b.id);if(x){x.ok=!x.ok;saveF();render()}},
   itdel(b){keepF();F.items=F.items.filter(x=>x.id!==b.id);saveF();render();toast('Entfernt',true)},
